@@ -363,9 +363,10 @@ impl GlobalSearch {
             };
             let stored = this.update(cx, |this, cx| {
                 this.service = Some(service);
-                // Only Windows has the service to offer; elsewhere nothing asks about it, so the
-                // search panel shows no button to install it.
-                this.service_installed = cfg!(windows).then_some(installed);
+                // Only Windows and Linux have the service to offer; elsewhere nothing asks about
+                // it, so the search panel shows no button to install it.
+                this.service_installed =
+                    (cfg!(windows) || cfg!(target_os = "linux")).then_some(installed);
                 this.service_outdated = outdated;
                 this.refresh_status(cx);
             });
@@ -639,15 +640,16 @@ impl GlobalSearch {
         }))
     }
 
-    /// Install or remove the background service (UAC prompt). Restarts indexing afterwards to use
-    /// (or stop using) the journal.
+    /// Install or remove the background service (Windows: UAC's prompt, Linux: `pkexec`'s).
+    /// Restarts indexing afterwards to use (or stop using) the journal.
     pub(crate) fn set_service(&mut self, install: bool, cx: &mut Context<Self>) {
         // It installs into Program Files and the service list; a portable copy writes nothing
         // outside its folder (#345).
         if self.service_busy || crate::paths::is_portable() {
             return;
         }
-        // Single binary: the service is `arke.exe --indexd …` (copied to Program Files on install).
+        // Single binary: the service is `arke --indexd …` (Windows copies it to Program Files on
+        // install; Linux uses a package's program where it is, copies another).
         let Ok(exe) = std::env::current_exe() else {
             return;
         };
@@ -656,11 +658,11 @@ impl GlobalSearch {
         let (tx, rx) = flume::bounded::<bool>(1);
         crate::explorer::spawn_thread("index-service-setup", move || {
             let args = if install {
-                let Some(sid) = crate::platform::sys::current_user_sid() else {
+                let Some(user) = crate::platform::sys::search_service_user() else {
                     let _ = tx.send(false);
                     return;
                 };
-                format!("--indexd install --user {sid}")
+                format!("--indexd install --user {user}")
             } else {
                 "--indexd uninstall".to_string()
             };
@@ -673,7 +675,7 @@ impl GlobalSearch {
                     );
                     false
                 }
-                // e.g. the user declined the UAC prompt
+                // e.g. the user declined UAC's or pkexec's prompt
                 Err(err) => {
                     log::info!(
                         "background service {} not done: {err}",

@@ -34,9 +34,11 @@ pub(crate) fn current_user_sid() -> Option<String> {
 
 /// The search service's journal of the drives' changes and file tables: there is no service
 /// here, so no drive has a position, and following or listing one is unsupported.
+#[cfg(not(target_os = "linux"))] // Ported: `arke_indexd::client`.
 #[derive(Default)]
 pub(crate) struct SearchServiceJournal;
 
+#[cfg(not(target_os = "linux"))]
 impl SearchServiceJournal {
     /// The service's journal (there is none to connect to).
     pub(crate) fn new() -> Self {
@@ -44,6 +46,7 @@ impl SearchServiceJournal {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 impl Journal for SearchServiceJournal {
     fn cursor(&self, _root: &Path) -> Option<Cursor> {
         None
@@ -60,17 +63,26 @@ impl Journal for SearchServiceJournal {
 }
 
 /// Whether the search service is installed: there is none here.
+#[cfg(not(target_os = "linux"))]
 pub(crate) fn search_service_installed() -> bool {
     false
 }
 
 /// The installed search service's version: none here.
+#[cfg(not(target_os = "linux"))]
 pub(crate) fn search_service_version() -> Option<String> {
     None
 }
 
 /// Whose profile folders the search service lists without contents: no service here.
+#[cfg(not(target_os = "linux"))]
 pub(crate) fn search_service_profiles() -> Option<arke_core::dirsize::Profiles> {
+    None
+}
+
+/// Who the search service is installed for: no service here.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn search_service_user() -> Option<String> {
     None
 }
 
@@ -258,6 +270,7 @@ pub(crate) fn open_in_explorer(_target: &str) -> bool {
 }
 
 /// Runs `exe` as administrator and waits for it: not supported here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn run_elevated(_exe: &Path, _args: &str) -> io::Result<u32> {
     Err(io::ErrorKind::Unsupported.into())
 }

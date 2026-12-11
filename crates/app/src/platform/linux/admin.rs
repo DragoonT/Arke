@@ -94,10 +94,51 @@ pub(super) fn helper(args: &[String]) -> Option<ExitCode> {
     if args.get(1).map(String::as_str) == Some(admin::HELPER_ARG) {
         return Some(admin::run_helper());
     }
+    // The search service's setup ([`run_program`]): `--indexd install` checks that the user it
+    // adds is the one `pkexec` asked for.
+    if let [_, indexd, command, ..] = args
+        && indexd == crate::INDEXD_ARG
+        && (command == "install" || command == "uninstall")
+    {
+        return None;
+    }
     std::env::var_os("PKEXEC_UID").is_some().then(|| {
-        let _ = io::stderr().write_all(b"arke: started by pkexec, it runs only --admin-helper\n");
+        let _ = io::stderr().write_all(
+            b"arke: started by pkexec, it runs only --admin-helper and --indexd install|uninstall\n",
+        );
         ExitCode::from(2)
     })
+}
+
+/// Runs Arke's program `exe` with `args` as root (the search service's setup, `--indexd
+/// install`): `pkexec` asks for permission, with its own words, and this waits for it to end.
+/// Its exit code; a "no" or a closed prompt is `PermissionDenied`, no `pkexec` or a program
+/// others could change `Unsupported`.
+pub(super) fn run_program(exe: &Path, args: &str) -> io::Result<u32> {
+    let (Some(pkexec), Some(program)) = (pkexec(), program()) else {
+        return Err(io::ErrorKind::Unsupported.into());
+    };
+    if exe.canonicalize().ok() != program.canonicalize().ok() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "only Arke's own program runs as root",
+        ));
+    }
+    let status = Command::new(pkexec)
+        .arg("--disable-internal-agent")
+        .arg(program)
+        .args(args.split_whitespace())
+        .stdin(Stdio::null())
+        .status()?;
+    match status.code() {
+        // A "no", or the prompt closed.
+        Some(126 | 127) => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "not allowed",
+        )),
+        Some(code) => Ok(u32::try_from(code).unwrap_or(u32::MAX)),
+        None => Err(io::Error::other(format!("ended by a signal: {status}"))),
+    }
 }
 
 /// Whether an operation on `paths` refused for lack of permission could go through as root, as

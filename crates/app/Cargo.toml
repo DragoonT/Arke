@@ -52,6 +52,8 @@ tar.workspace = true
 # GPUI's Linux platform: without a window system it runs headless and opens no window.
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_platform = { workspace = true, features = ["wayland", "x11"] }
+# The whole-computer search service (`arke --indexd`), as on Windows.
+arke-indexd.workspace = true
 
 # Arke is Windows-only for now; on other targets build.rs stops with a clear message instead of
 # these failing to build (#57).

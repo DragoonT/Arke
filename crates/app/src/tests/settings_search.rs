@@ -185,7 +185,6 @@ const START_MENU: &str = if cfg!(windows) {
 const WINDOWS_ONLY: &[&str] = &[
     "settings.fast_copy",
     "settings.fast_recycle",
-    "settings.service",
     "settings.win_e",
 ];
 

@@ -10,18 +10,24 @@ pub(crate) use super::port::sys::current_user_sid;
 #[cfg(windows)]
 pub(crate) use arke_indexd::sec::current_user_sid;
 
-// The whole-computer search service (Windows: arke-indexd, `arke.exe --indexd`): whether it is
-// installed and its version, its journal of the drives' changes and file tables, and whose
-// profile folders it lists without contents
-#[cfg(not(windows))]
+// The whole-computer search service (arke-indexd, `arke --indexd`; Windows: the USN journal and
+// MFT, Linux: fanotify): whether it is installed and its version, its journal of the drives'
+// changes and file tables, whose profile folders it lists without contents, and who to install
+// it for (Windows: the user's SID, Linux: their uid)
+#[cfg(target_os = "linux")]
+pub(crate) use super::port::sys::search_service_user;
+#[cfg(not(any(windows, target_os = "linux")))]
 pub(crate) use super::port::sys::{
-    SearchServiceJournal, search_service_installed, search_service_profiles, search_service_version,
+    SearchServiceJournal, search_service_installed, search_service_profiles, search_service_user,
+    search_service_version,
 };
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) use arke_indexd::client::{
     ServiceJournal as SearchServiceJournal, installed as search_service_installed,
     installed_version as search_service_version, profiles as search_service_profiles,
 };
+#[cfg(windows)]
+pub(crate) use arke_indexd::sec::current_user_sid as search_service_user;
 
 // Remote places: where remembered passwords go (Windows: Credential Manager), and phones and
 // other portable devices (Windows: WPD)

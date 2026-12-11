@@ -132,7 +132,8 @@ jobs:
   # These crates keep their Windows code behind `#[cfg(windows)]`, so they must still build on
   # Linux: Windows-only code slipping into shared code turns this red long before a Linux or
   # macOS port would trip over it (docs/architecture.md). The app is linted too: `ARKE_UNPORTED`
-  # lets its build script past the Windows-only stop. Not checked: arke-indexd (NTFS only).
+  # lets its build script past the Windows-only stop. arke-indexd builds its Linux service here
+  # (its tests that need root return early on the runner).
   portable:
     name: portable crates (linux)
     needs: changes
@@ -164,7 +165,7 @@ jobs:
         env:
           ARKE_UNPORTED: "1"
         run: >
-          cargo clippy --locked --workspace --exclude arke-indexd --all-targets -- -D warnings
+          cargo clippy --locked --workspace --all-targets -- -D warnings
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
           tool: cargo-nextest
@@ -175,7 +176,7 @@ jobs:
           ARKE_UNPORTED: "1"
         run: >
           cargo nextest run --locked --profile ci -p arke-core -p arke-formats
-          -p arke-platform -p arke-app -p arke-video -p arke-video-host
+          -p arke-platform -p arke-app -p arke-video -p arke-video-host -p arke-indexd
 
   # The `#[ignore]` tests don't run in `test`. These do: the fast Recycle Bin writes the
   # undocumented `$I` records itself, so a Windows update that changes them must turn this red.

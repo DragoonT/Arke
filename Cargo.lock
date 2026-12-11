@@ -430,6 +430,7 @@ dependencies = [
  "arke-core",
  "env_logger",
  "flume",
+ "libc",
  "log",
  "parking_lot",
  "tempfile",

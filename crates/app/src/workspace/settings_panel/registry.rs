@@ -1115,9 +1115,9 @@ pub(super) static ROWS: &[Row] = &[
         "settings.service",
         search_page::service,
     )
-    // A Windows service reading the NTFS journal; Linux follows changes with inotify instead.
-    .when(|_| cfg!(windows))
-    .words(&["live updates", "usn"]),
+    // Windows: a service reading the NTFS journal; Linux: one following the disks with fanotify.
+    .when(|_| cfg!(windows) || cfg!(target_os = "linux"))
+    .words(&["live updates", "usn", "fanotify"]),
     Row::new(
         (P::Search, G::Scope, 10),
         "search-drives",

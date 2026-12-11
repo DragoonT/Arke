@@ -29,6 +29,22 @@ pub(crate) fn open_in_explorer(target: &str) -> bool {
     super::shell::open_in_other_file_manager(target)
 }
 
+/// Who the search service is installed for: this user's uid, which the service then answers.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the same signature as Windows', whose SID can be unreadable"
+)]
+pub(crate) fn search_service_user() -> Option<String> {
+    Some(arke_platform::linux::admin::current_uid().to_string())
+}
+
+/// Runs Arke's program with `args` as root, asking through `pkexec`, and waits for it: its exit
+/// code. A "no" or a closed prompt is `PermissionDenied`. `exe` must be Arke's own program: only
+/// it is run, and only if it is safe to (`admin.rs`).
+pub(crate) fn run_elevated(exe: &std::path::Path, args: &str) -> std::io::Result<u32> {
+    super::admin::run_program(exe, args)
+}
+
 /// `arke --admin-helper`, started by `pkexec` to run an operation as administrator
 /// (`admin.rs`); started by `pkexec` for anything else, Arke's program refuses to run.
 pub(crate) fn admin_helper(args: &[String]) -> Option<std::process::ExitCode> {

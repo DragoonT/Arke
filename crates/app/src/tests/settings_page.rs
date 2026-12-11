@@ -257,7 +257,10 @@ fn the_wheel_over_dimmed_settings_scrolls_the_page(cx: &mut TestAppContext) {
 /// Settings › Search: a service installed by another version of Arke offers Update next to
 /// Remove, and says why; an up-to-date one shows only Remove.
 #[gpui::test]
-#[cfg_attr(not(windows), ignore = "the background service is Windows' own")]
+#[cfg_attr(
+    not(any(windows, target_os = "linux")),
+    ignore = "the background service is Windows' and Linux's"
+)]
 fn an_outdated_search_service_offers_an_update(cx: &mut TestAppContext) {
     use crate::settings::SettingsStore;
     let fs = FakeFs::new();

@@ -183,10 +183,10 @@ use crate::tray::install_tray;
 use crate::window_place::use_mica;
 use arke_core::takeover::Target;
 
-/// Single binary: `arke.exe --indexd <command>` is the background service (arke-indexd) and opens
-/// no window.
-#[cfg(windows)]
-const INDEXD_ARG: &str = "--indexd";
+/// Single binary: `arke --indexd <command>` is the background service (arke-indexd) and opens no
+/// window.
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) const INDEXD_ARG: &str = "--indexd";
 
 /// Runs Arke with this process's command line: what `arke.exe` does (its `main` only calls
 /// this). Returns the process's exit code.
@@ -202,7 +202,7 @@ pub fn run() -> std::process::ExitCode {
     if args.get(1).map(String::as_str) == Some(cli::VERSION_ARG) {
         return cli::print_version();
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     if args.get(1).map(String::as_str) == Some(INDEXD_ARG) {
         return arke_indexd::cli::run(args[2..].to_vec(), Some(INDEXD_ARG));
     }
