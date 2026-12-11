@@ -50,6 +50,8 @@ it). To end the preview, set `LINUX_STABLE` to `true` before tagging the stable 
   (release.yml's `smoke-linux` job: Debian 12, Ubuntu 22.04 and 24.04, Fedora, AlmaLinux 9,
   Arch, openSUSE Tumbleweed).
 - `aur/PKGBUILD`: a template for a community-maintained `arke-bin` AUR package.
+- `nix/package.nix`: a template for a community Nix package: the release tarball, its programs
+  patched with `autoPatchelfHook` to find Wayland, Vulkan, EGL and GStreamer in the Nix store.
 
 The menu entry comes from the program (`arke --desktop-entry`), in all of Arke's languages, so
 `bundle.sh` runs the program it packages: build each architecture on its own kind of machine.
@@ -108,10 +110,8 @@ neither.
     (`rpmsign`, a GPG key), and a `.repo` file. One repository serves Fedora, AlmaLinux and
     openSUSE.
   - pacman: `repo-add` on the same host (signing optional), or leave Arch to the AUR.
-  - Fedora: a COPR project could build the `.rpm` from source instead, with a spec file, and
-    serve it through `dnf copr enable`.
 - **AUR**: someone to own `arke-bin` from `aur/PKGBUILD`.
-- **Nix**: someone to package it (the release tarball with `autoPatchelfHook`, Vulkan, Wayland
-  and libxkbcommon at run time), in nixpkgs or a flake of their own.
-- **Flathub**: a manifest; the metainfo it needs is here already.
+- **Nix**: someone to own a package from `nix/package.nix`, in nixpkgs or a flake of their own.
+- **Flathub**: a manifest, and Flatpak's sandbox worked out (the whole file system, the file
+  manager's bus name, administrator operations); the metainfo it needs is here already.
 - **aarch64**: built and smoke-tested only in CI (`ubuntu-24.04-arm` runners).
