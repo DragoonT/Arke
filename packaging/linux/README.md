@@ -98,18 +98,17 @@ time with `ARKE_PACKAGED_BY=deb|rpm|archlinux|apt|dnf|zypper|pacman|nix`. A prog
 store (`/nix/store/...`) is always left to Nix, which keeps it read-only: a Nix package needs
 neither.
 
+The package manager sees new versions through Arke's signed package repositories
+([Koimsurai/arke-packages](https://github.com/Koimsurai/arke-packages)): APT, RPM (dnf and
+zypper) and pacman, a `stable` and an `rc` channel each. Within three hours of a release that
+has Linux packages, that repository's workflow downloads them, checks their SHA-256, signs and
+indexes them, and publishes them on GitHub Pages; its README has what users add. The signing
+key lives only in that repository's secrets (and the maintainer's offline backup), never in
+Arke's. A package installed from a release with no repository set up gets a line in Settings ›
+Updates saying how to add one.
+
 ## Still to do (maintainer)
 
-- **Package repositories**, so `apt upgrade` and `dnf upgrade` see new versions (until then the
-  packages are downloaded from the release page by hand, and Settings › Updates' command for
-  them finds nothing new):
-  - APT: a signed repository (`aptly` or `reprepro`, with `InRelease` signed by a GPG key kept as
-    a repository secret) on GitHub Pages or R2, and a `.sources` file plus the public key for
-    users to add.
-  - RPM: `createrepo_c` metadata on the same host, with `repomd.xml` and the packages signed
-    (`rpmsign`, a GPG key), and a `.repo` file. One repository serves Fedora, AlmaLinux and
-    openSUSE.
-  - pacman: `repo-add` on the same host (signing optional), or leave Arch to the AUR.
 - **AUR**: someone to own `arke-bin` from `aur/PKGBUILD`.
 - **Nix**: someone to own a package from `nix/package.nix`, in nixpkgs or a flake of their own.
 - **Flathub**: a manifest, and Flatpak's sandbox worked out (the whole file system, the file
