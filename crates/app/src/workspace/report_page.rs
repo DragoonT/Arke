@@ -105,11 +105,18 @@ fn environment() -> String {
         "Windows"
     };
     format!(
-        "- Arke: {}\n- {label}: {}\n- Locale: {}\n",
+        "- Arke: {}\n- {label}: {}\n- Installed from: {}\n- Locale: {}\n",
         build_info::describe(),
         system_version(),
+        installed_from(crate::update::package_manager()),
         &*rust_i18n::locale()
     )
+}
+
+/// Where this copy came from, so a report about a package made elsewhere can be told apart: the
+/// package manager that owns it, or Arke's own download, which updates itself.
+fn installed_from(manager: Option<crate::update::PackageManager>) -> &'static str {
+    manager.map_or("Arke's download (updates itself)", |manager| manager.name())
 }
 
 /// The system's version for the report and the issue form's version field: Windows' build, or on
@@ -687,8 +694,16 @@ pub(super) fn check_row(
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_URL, compose, encode, issue_url, log_tail};
+    use super::{MAX_URL, compose, encode, installed_from, issue_url, log_tail};
+    use crate::update::PackageManager;
     use rust_i18n::t;
+
+    #[test]
+    fn a_report_names_where_arke_was_installed_from() {
+        assert_eq!(installed_from(Some(PackageManager::Aur)), "AUR");
+        assert_eq!(installed_from(Some(PackageManager::Apt)), "APT");
+        assert_eq!(installed_from(None), "Arke's download (updates itself)");
+    }
 
     #[test]
     fn issue_urls_are_encoded_and_short_enough() {
@@ -702,6 +717,10 @@ mod tests {
         assert!(
             report.contains(", per-folder views true\n"),
             "whether folders remember their views (#124)"
+        );
+        assert!(
+            report.contains("\n- Installed from: "),
+            "where Arke came from"
         );
         let url = issue_url("me/arke-releases", &report);
         assert!(url.starts_with(

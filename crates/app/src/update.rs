@@ -904,6 +904,8 @@ pub(crate) enum PackageManager {
     Nix,
     /// A Nix package of NixOS's system configuration
     NixOs,
+    /// The AUR's `arke-bin`, which an AUR helper updates
+    Aur,
 }
 
 impl PackageManager {
@@ -917,6 +919,7 @@ impl PackageManager {
             Self::Pacman => "pacman",
             Self::Nix => "Nix",
             Self::NixOs => "NixOS",
+            Self::Aur => "AUR",
         }
     }
 
@@ -931,6 +934,8 @@ impl PackageManager {
             Self::Pacman => "sudo pacman -Syu",
             Self::Nix => "nix profile upgrade arke",
             Self::NixOs => "sudo nixos-rebuild switch --upgrade",
+            // The usual AUR helpers (yay, paru) take pacman's options.
+            Self::Aur => "yay -Syu",
         }
     }
 
@@ -949,6 +954,7 @@ impl PackageManager {
             Self::Pacman => "sudo pacman -R arke",
             Self::Nix => "nix profile remove arke",
             Self::NixOs => "sudo nixos-rebuild switch",
+            Self::Aur => "sudo pacman -R arke-bin",
         }
     }
 }
@@ -1017,7 +1023,8 @@ fn has_repository(manager: PackageManager, root: &Path) -> bool {
         PackageManager::Scoop
         | PackageManager::Winget
         | PackageManager::Nix
-        | PackageManager::NixOs => true,
+        | PackageManager::NixOs
+        | PackageManager::Aur => true,
     }
 }
 
@@ -1082,6 +1089,7 @@ fn package_manager_named(word: &str, zypper: bool) -> Option<PackageManager> {
         "rpm" | "dnf" => Some(PackageManager::Dnf),
         "zypper" => Some(PackageManager::Zypper),
         "archlinux" | "pacman" => Some(PackageManager::Pacman),
+        "aur" => Some(PackageManager::Aur),
         "nix" => Some(PackageManager::Nix),
         _ => None,
     }
@@ -2088,6 +2096,7 @@ mod tests {
             ("rpm\n", false, PackageManager::Dnf),
             ("rpm\n", true, PackageManager::Zypper),
             ("archlinux\n", false, PackageManager::Pacman),
+            ("aur\n", false, PackageManager::Aur),
         ] {
             std::fs::write(&marker, word).unwrap();
             assert_eq!(packaged_by(&exe, None, zypper), Some(manager), "{word}");

@@ -63,9 +63,10 @@ it). To end the preview, set `LINUX_STABLE` to `true` before tagging the stable 
 - `smoke-test.sh`: installs a package and the tarball in a container and checks they start
   (release.yml's `smoke-linux` job: Debian 12, Ubuntu 22.04 and 24.04, Fedora, AlmaLinux 9,
   Arch, openSUSE Tumbleweed).
-- `aur/PKGBUILD`: a template for a community-maintained `arke-bin` AUR package.
-- `nix/package.nix`: a template for a community Nix package: the release tarball, its programs
-  patched with `autoPatchelfHook` to find Wayland, Vulkan, EGL and GStreamer in the Nix store.
+
+The AUR package and the Nix flake are in
+[Koimsurai/arke-packages](https://github.com/Koimsurai/arke-packages) with the repositories, as
+they are made from a release after it is out.
 
 The menu entry comes from the program (`arke --desktop-entry`), in all of Arke's languages, so
 `bundle.sh` runs the program it packages: build each architecture on its own kind of machine.
@@ -108,7 +109,7 @@ signature and SHA-256 as it does the Windows exe, and swaps in the program and i
 from it (`crates/app/src/update.rs`). A program a package installed doesn't update itself: the package's
 `/usr/share/arke/packaged-by` (`deb`, `rpm` or `archlinux`) makes Settings › Updates point at
 the package manager instead. A distribution that builds Arke from source says the same at build
-time with `ARKE_PACKAGED_BY=deb|rpm|archlinux|apt|dnf|zypper|pacman|nix`. A program in the Nix
+time with `ARKE_PACKAGED_BY=deb|rpm|archlinux|apt|dnf|zypper|pacman|aur|nix`. A program in the Nix
 store (`/nix/store/...`) is always left to Nix, which keeps it read-only: a Nix package needs
 neither.
 
@@ -121,10 +122,22 @@ key lives only in that repository's secrets (and the maintainer's offline backup
 Arke's. A package installed from a release with no repository set up gets a line in Settings ›
 Updates saying how to add one.
 
+The same workflow keeps the official Nix flake (`nix profile install
+github:Koimsurai/arke-packages`) on each channel's newest release, after building it, and
+publishes each stable release to the AUR as `arke-bin` (its `packaged-by` says `aur`).
+
+## Official channels
+
+Arke is only published, by its maintainer, through: the GitHub releases and their `install.sh`;
+the package repositories, the flake and `arke-bin` from Koimsurai/arke-packages; Scoop's
+Koimsurai bucket and winget (`Koimsurai.Arke`). Anyone may package Arke elsewhere (it is
+AGPL-3.0); such packages are their packagers'. A report about one is checked against an official
+build first: Settings › About › Report a problem says where Arke was installed from.
+
 ## Still to do (maintainer)
 
-- **AUR**: someone to own `arke-bin` from `aur/PKGBUILD`.
-- **Nix**: someone to own a package from `nix/package.nix`, in nixpkgs or a flake of their own.
+- **AUR**: an AUR account for `arke-bin` (new accounts are paused for now), then its SSH key as
+  arke-packages' `AUR_SSH_KEY` secret; until then that job skips.
 - **Flathub**: a manifest, and Flatpak's sandbox worked out (the whole file system, the file
   manager's bus name, administrator operations); the metainfo it needs is here already.
 - **aarch64**: built and smoke-tested only in CI (`ubuntu-24.04-arm` runners).
