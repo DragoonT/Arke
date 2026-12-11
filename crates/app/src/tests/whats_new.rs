@@ -708,6 +708,9 @@ fn the_whats_new_star_line_only_opens_github(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let (ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    // The folder landing remembers it as the last one: let that happen before settings are read.
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
     cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(3000.)));
     ws.update_in(cx, |ws, window, cx| {
         ws.open_whats_new(crate::workspace::whats_new_page::Mode::Browse, window, cx);

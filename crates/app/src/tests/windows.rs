@@ -933,6 +933,9 @@ fn a_tab_pinned_then_closed_with_the_window_comes_back(cx: &mut TestAppContext) 
         })
         .unwrap();
     settle(cx);
+    // The last folder is remembered once a folder lands, from a listing on a thread of its own
+    // that parking doesn't wait for: closed before then, it is still a's, or none at all.
+    loaded_view(cx, window, r"C:\b");
     window.update(cx, |ws, _, cx| ws.toggle_pin(1, cx)).unwrap();
     settle(cx);
     for round in 0..2 {
