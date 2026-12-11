@@ -327,6 +327,15 @@ impl Workspace {
     /// the end when it isn't over the tabs.
     pub(super) fn drop_index(&self, local: Point<Pixels>, cx: &App) -> usize {
         let layout = self.tab_layout.borrow();
+        super::pindrop::trace(format_args!(
+            "tab drop at {local:?}: area {:?}, slots {:?}, tabs {}",
+            layout.area(),
+            self.tabs
+                .iter()
+                .map(|t| layout.slots.get(&t.id).copied())
+                .collect::<Vec<_>>(),
+            self.tabs.len()
+        ));
         if !layout.area().is_some_and(|a| a.contains(&local)) {
             return self.tabs.len();
         }
