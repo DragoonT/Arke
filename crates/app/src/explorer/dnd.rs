@@ -1588,13 +1588,6 @@ pub(crate) trait TakesDrops: InteractiveElement + Sized {
                 return;
             }
             let drag = FileDrag::external(e.drag(cx), cx);
-            crate::workspace::pindrop::trace(format_args!(
-                "move over {}: adds {} source {:?} tab {}",
-                external.key,
-                external.adds_favorites(),
-                drag.source,
-                external.tab.as_ref().and_then(|t| t.view(cx)).is_some()
-            ));
             if external.adds_favorites()
                 && drag.source == Source::External
                 && let Some(view) = external.tab.as_ref().and_then(|t| t.view(cx))

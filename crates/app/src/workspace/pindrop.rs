@@ -195,29 +195,8 @@ pub(crate) fn current(window: &Window, cx: &App) -> Option<PinSlot> {
     fresh(window, cx).map(|(slot, _)| slot)
 }
 
-/// TEMPORARY: traces the folder check with `ARKE_TRACE_PINDROP` set, to find why it sometimes never
-/// answers on Windows CI (stress-pindrop.yml). Goes once that is found.
-#[expect(clippy::print_stderr, reason = "temporary trace for the tests' output")]
-pub(crate) fn trace(what: std::fmt::Arguments<'_>) {
-    if std::env::var_os("ARKE_TRACE_PINDROP").is_some() {
-        eprintln!(
-            "pindrop {:?} {:?}: {what}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default(),
-            std::thread::current().name()
-        );
-    }
-}
-
 /// The drag ended or was dropped.
 pub(super) fn clear(cx: &mut App) {
-    if let Some(check) = cx.try_global::<PinDrop>().and_then(|s| s.external.as_ref()) {
-        trace(format_args!(
-            "clear the check of {:?} ({:?})",
-            check.paths, check.folders
-        ));
-    }
     if cx.has_global::<PinDrop>() {
         cx.remove_global::<PinDrop>();
     }
@@ -310,10 +289,6 @@ pub(crate) fn check_folders(paths: Vec<PathBuf>, fs: Arc<dyn arke_core::Fs>, cx:
     if known.is_some_and(|c| c.paths == paths) {
         return;
     }
-    trace(format_args!(
-        "check {paths:?} (was {:?})",
-        known.map(|c| &c.paths)
-    ));
     cx.default_global::<PinDrop>().external = Some(ExternalCheck {
         paths: paths.clone(),
         folders: None,
@@ -321,19 +296,10 @@ pub(crate) fn check_folders(paths: Vec<PathBuf>, fs: Arc<dyn arke_core::Fs>, cx:
     let (tx, rx) = flume::bounded::<Vec<PathBuf>>(1);
     let checked = paths.clone();
     crate::explorer::spawn_thread("pin-hover-check", move || {
-        trace(format_args!("thread started for {checked:?}"));
-        let folders = folders_among(&*fs, &checked);
-        trace(format_args!("thread found {folders:?}"));
-        let sent = tx.send(folders);
-        trace(format_args!("thread sent: {}", sent.is_ok()));
+        let _ = tx.send(folders_among(&*fs, &checked));
     });
     cx.spawn(async move |cx| {
-        let got = rx.recv_async().await;
-        trace(format_args!(
-            "answer reached the UI for {paths:?}: {}",
-            got.is_ok()
-        ));
-        if let Ok(folders) = got {
+        if let Ok(folders) = rx.recv_async().await {
             cx.update(|cx| {
                 // Not the drag it was for any more: ended, or another one began.
                 let answered = {
@@ -346,7 +312,6 @@ pub(crate) fn check_folders(paths: Vec<PathBuf>, fs: Arc<dyn arke_core::Fs>, cx:
                         None => false,
                     }
                 };
-                trace(format_args!("answer kept: {answered}"));
                 if answered {
                     cx.refresh_windows();
                 }
