@@ -616,7 +616,7 @@ impl Explorer {
             }
             Col::Type => text_w(&arke_core::format::type_label(entry), theme::fs_12()),
             Col::Extension => text_w(&shown_extension(entry), theme::fs_12()),
-            Col::Attributes => text_w(entry.attribute_letters(), theme::fs_12()),
+            Col::Attributes => text_w(entry.attributes_shown(), theme::fs_12()),
             Col::LinkTarget => match self.details.link_targets.targets.get(&entry.name) {
                 Some(LinkState::Known(target)) => text_w(target, theme::fs_12()),
                 _ => px(0.),
@@ -697,7 +697,7 @@ impl Explorer {
                 Col::Size => size_cell(entry, self.folder_size(&entry.name)).into_any_element(),
                 Col::Type => text_cell(col, arke_core::format::type_label(entry)),
                 Col::Extension => text_cell(col, shown_extension(entry)),
-                Col::Attributes => text_cell(col, entry.attribute_letters()),
+                Col::Attributes => text_cell(col, entry.attributes_shown()),
                 Col::LinkTarget => self.link_target_cell(entry),
                 Col::Dimensions => text_cell(col, self.dimensions_text(entry)),
                 // Never listed after Name (Location only exists in search results).

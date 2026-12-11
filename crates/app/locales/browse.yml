@@ -1818,6 +1818,18 @@ col.attributes:
   ru: "Атрибуты"
   fr: "Attributs"
   ko: "특성"
+# The same column on Linux, where it shows the Unix permissions (rwxr-xr-x).
+col.permissions:
+  en: Permissions
+  zh-TW: 權限
+  zh-CN: 权限
+  de: Berechtigungen
+  es: Permisos
+  pt-BR: Permissões
+  ja: アクセス権
+  ru: "Права"
+  fr: "Permissions"
+  ko: "권한"
 col.link_target:
   en: Link target
   zh-TW: 連結目標

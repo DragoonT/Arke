@@ -244,7 +244,7 @@ impl Item {
             Self::ShowExtensions(_) => t!("settings.show_extensions"),
             Self::ExtensionColumn(_) => column(t!("col.extension")),
             Self::TypeColumn(_) => column(t!("col.type")),
-            Self::AttributesColumn(_) => column(t!("col.attributes")),
+            Self::AttributesColumn(_) => column(crate::prefs::attributes_title()),
             Self::FullDates(_) => t!("settings.dates"),
             Self::DecimalSizes(_) => t!("settings.size_units"),
             Self::FolderSizes(_) => t!("settings.folder_sizes"),
@@ -329,7 +329,7 @@ fn sort_name(by: SortBy) -> Cow<'static, str> {
         SortBy::Size => t!("col.size"),
         SortBy::Created => t!("col.created"),
         SortBy::Extension => t!("col.extension"),
-        SortBy::Attributes => t!("col.attributes"),
+        SortBy::Attributes => crate::prefs::attributes_title(),
         SortBy::Dimensions => t!("col.dimensions"),
     }
 }

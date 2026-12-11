@@ -452,6 +452,7 @@ scaled!(col_type, 130.);
 scaled!(col_size, 84.);
 scaled!(col_extension, 72.);
 scaled!(col_attributes, 64.);
+scaled!(col_permissions, 90.);
 scaled!(col_link_target, 240.);
 scaled!(col_dimensions, 110.);
 scaled!(col_location, 260.);
