@@ -72,8 +72,9 @@ impl<T> Drop for Closes<'_, T> {
 
 /// Where a walk stays inside its roots. On Unix a root's folders on another file system (a disk
 /// mounted below it, `/proc`, `/sys`) are not entered, and never `/proc`, `/sys`, `/dev` or
-/// `/run`, whatever they are mounted from; on Windows nothing is held back.
-struct Boundary {
+/// `/run`, whatever they are mounted from; on Windows nothing is held back. Linux's tree watcher
+/// keeps to the same folders (`tree_watch.rs`).
+pub(crate) struct Boundary {
     /// Each root and the device (`st_dev`) it is on; roots that can't be read are left out.
     #[cfg(unix)]
     roots: Vec<(PathBuf, u64)>,
@@ -81,7 +82,7 @@ struct Boundary {
 
 #[cfg(unix)]
 impl Boundary {
-    fn of(roots: &[PathBuf]) -> Self {
+    pub(crate) fn of(roots: &[PathBuf]) -> Self {
         use std::os::unix::fs::MetadataExt as _;
         let roots = roots
             .iter()
@@ -93,7 +94,7 @@ impl Boundary {
     /// Whether the folder at `dir` is not listed: it is one of the system's own, or on another
     /// file system than the root holding it. A path that doesn't exist on disk (a fake file
     /// system in tests) is entered.
-    fn stops(&self, dir: &Path) -> bool {
+    pub(crate) fn stops(&self, dir: &Path) -> bool {
         use std::os::unix::fs::MetadataExt as _;
         let Some((root, root_dev)) = self
             .roots

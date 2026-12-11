@@ -2424,6 +2424,17 @@ search.index_waiting:
   ru: " · Не хватает ресурсов, обновление позже"
   fr: " · Ressources faibles, mise à jour plus tard"
   ko: " · 리소스가 부족하여 나중에 업데이트합니다"
+search.index_partial:
+  en: " · Too many folders to follow them all; the rest updates daily"
+  zh-TW: " · 資料夾太多，無法全部即時追蹤；其餘每天更新"
+  zh-CN: " · 文件夹太多，无法全部实时跟踪；其余每天更新"
+  de: " · Zu viele Ordner, um alle zu verfolgen; der Rest wird täglich aktualisiert"
+  es: " · Demasiadas carpetas para seguirlas todas; el resto se actualiza a diario"
+  pt-BR: " · Pastas demais para acompanhar todas; o restante é atualizado diariamente"
+  ja: " · フォルダーが多すぎてすべては追跡できません。残りは毎日更新します"
+  ru: " · Слишком много папок, чтобы следить за всеми; остальные обновляются ежедневно"
+  fr: " · Trop de dossiers pour tous les suivre ; le reste est mis à jour chaque jour"
+  ko: " · 폴더가 너무 많아 모두 추적할 수 없습니다. 나머지는 매일 업데이트됩니다"
 search.index_network_large:
   en: "Very large: consider adding only the folders you use"
   zh-TW: "項目很多，建議只加入常用的資料夾"

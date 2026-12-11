@@ -1353,6 +1353,11 @@ fn index_status_text(cx: &App) -> Option<String> {
     if status.waiting {
         text.push_str(&t!("search.index_waiting"));
     }
+    // Live but not everywhere: Linux without the background service, more folders than inotify
+    // can watch. Not while building, when the walk is what's being shown.
+    if status.partial && status.scanning.is_none() {
+        text.push_str(&t!("search.index_partial"));
+    }
     // Network locations: total count; unreachable ones are named (results are from last time).
     let count: usize = global.net.iter().filter_map(|n| n.status.count).sum();
     // No network results yet (none added or never opened): don't write "0 network items".

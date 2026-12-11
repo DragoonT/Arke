@@ -329,3 +329,39 @@ fn a_folder_changing_all_the_time_is_listed_once_per_wait() {
         "listed once for all the changes"
     );
 }
+
+/// Linux's tree watch running out of inotify watches: the status says so and the index isn't
+/// current, but nothing is rebuilt for it (a walk would only watch as much again), the folders
+/// still watched keep working, and the next walk watches again and clears it.
+#[test]
+#[cfg_attr(windows, ignore = "written with Unix paths")]
+fn a_partial_watch_is_shown_and_not_rebuilt_for() {
+    let root = Path::new("/data");
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        root,
+        vec![Entry::new("plan.txt", EntryKind::File, 1, None, 0)],
+    );
+    let o = IndexOptions {
+        roots: vec![root.to_path_buf()],
+        refresh_after: Duration::from_hours(24),
+        ..opts(None)
+    };
+    let svc = IndexService::start(Arc::clone(&fs) as Arc<dyn Fs>, o, || {});
+    wait("index built", || ready(&svc));
+    assert!(!svc.status().partial);
+
+    fs.emit(root, &WatchEvent::Partial);
+    wait("shown", || svc.status().partial);
+    fs.add_file(root, "new-plan.txt", 1);
+    fs.emit(root, &WatchEvent::Changed(vec![root.join("new-plan.txt")]));
+    wait("a watched change still arrives", || {
+        found(&svc, "new-plan").len() == 1
+    });
+    assert_eq!(svc.last_rebuild(), Some(Rebuild::NoIndex), "not rebuilt");
+
+    svc.rebuild();
+    wait("watched again by the walk", || {
+        !svc.status().partial && svc.last_rebuild() == Some(Rebuild::Requested)
+    });
+}

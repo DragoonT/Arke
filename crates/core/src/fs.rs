@@ -34,6 +34,10 @@ pub enum WatchEvent {
     Changed(Vec<PathBuf>),
     /// Events were lost (buffer overflow etc.); relist the directory.
     Rescan,
+    /// A tree watch covers only part of the tree from now on: the system's limit on watched
+    /// folders, or Arke's share of it, ran out (Linux's inotify, `tree_watch.rs`). Changes in the
+    /// folders left out aren't reported; those that are still are.
+    Partial,
 }
 
 /// What a change notification said about one item (see [`Fs::watch_changes`]).
@@ -73,6 +77,8 @@ impl From<WatchEvent> for ChangeEvent {
                 Self::Changed(paths.into_iter().map(Change::Unknown).collect())
             }
             WatchEvent::Rescan => Self::Rescan,
+            // Only tree watches say it, and they report nothing less for the folders they keep.
+            WatchEvent::Partial => Self::Changed(Vec::new()),
         }
     }
 }
@@ -558,6 +564,12 @@ fn arm_watcher(
     on_event: Arc<WatchCallback>,
 ) -> io::Result<Box<dyn crate::watches::Armed>> {
     use notify::Watcher;
+    // Whole trees (the search index) keep to the index's folders and to a share of inotify's
+    // watches (see tree_watch.rs).
+    #[cfg(target_os = "linux")]
+    if mode == notify::RecursiveMode::Recursive {
+        return crate::tree_watch::arm(path, on_event);
+    }
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         forward(&on_event, res);
     })
@@ -611,6 +623,7 @@ mod tests {
                         WatchEvent::Rescan => {
                             rescans2.fetch_add(1, Ordering::Relaxed);
                         }
+                        WatchEvent::Partial => {}
                     }
                 }),
             )
