@@ -899,6 +899,8 @@ pub(crate) enum PackageManager {
     Zypper,
     /// An Arch Linux package (`.pkg.tar.zst`, or the AUR's `arke-bin`)
     Pacman,
+    /// A Nix package (NixOS, or Nix elsewhere): its program is in the read-only Nix store
+    Nix,
 }
 
 impl PackageManager {
@@ -910,6 +912,7 @@ impl PackageManager {
             Self::Dnf => "DNF",
             Self::Zypper => "zypper",
             Self::Pacman => "pacman",
+            Self::Nix => "Nix",
         }
     }
 
@@ -922,6 +925,7 @@ impl PackageManager {
             Self::Dnf => "sudo dnf upgrade arke",
             Self::Zypper => "sudo zypper update arke",
             Self::Pacman => "sudo pacman -Syu",
+            Self::Nix => "nix profile upgrade arke",
         }
     }
 
@@ -938,6 +942,7 @@ impl PackageManager {
             Self::Dnf => "sudo dnf remove arke",
             Self::Zypper => "sudo zypper remove arke",
             Self::Pacman => "sudo pacman -R arke",
+            Self::Nix => "nix profile remove arke",
         }
     }
 }
@@ -978,6 +983,10 @@ fn packaged_by(exe: &Path, built: Option<&str>, zypper: bool) -> Option<PackageM
     if let Some(word) = built {
         return package_manager_named(word, zypper);
     }
+    // Nothing in the Nix store can be replaced, whoever packaged it and whatever it says.
+    if exe.starts_with("/nix/store") {
+        return Some(PackageManager::Nix);
+    }
     let prefix = exe.parent()?.parent()?;
     let word = std::fs::read_to_string(prefix.join(PACKAGED_BY_FILE)).ok()?;
     package_manager_named(&word, zypper)
@@ -992,6 +1001,7 @@ fn package_manager_named(word: &str, zypper: bool) -> Option<PackageManager> {
         "rpm" | "dnf" => Some(PackageManager::Dnf),
         "zypper" => Some(PackageManager::Zypper),
         "archlinux" | "pacman" => Some(PackageManager::Pacman),
+        "nix" => Some(PackageManager::Nix),
         _ => None,
     }
 }
@@ -2012,6 +2022,19 @@ mod tests {
         assert_eq!(
             packaged_by(&elsewhere, Some("zypper"), false),
             Some(PackageManager::Zypper)
+        );
+        // In the Nix store: read-only, so Nix's even with no file saying so.
+        assert_eq!(
+            packaged_by(
+                Path::new("/nix/store/0abc-arke-0.13.0/bin/arke"),
+                None,
+                false
+            ),
+            Some(PackageManager::Nix)
+        );
+        assert_eq!(
+            packaged_by(&elsewhere, Some("nix"), false),
+            Some(PackageManager::Nix)
         );
     }
 
