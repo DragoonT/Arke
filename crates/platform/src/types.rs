@@ -124,6 +124,7 @@ impl ItemFailure {
     }
 
     /// From an I/O error (permanent delete).
+    #[cfg(windows)]
     pub(crate) fn io(path: PathBuf, error: &std::io::Error) -> Self {
         let text = error.to_string();
         // Without the trailing "(os error N)".
@@ -971,6 +972,7 @@ mod tests {
     /// A copy or move nobody settled goes under its own names, a copy into its own folder is a
     /// duplicate, and a move into its own folder has nothing to do.
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folder names ignore case")]
     fn an_unchecked_operation_lands_every_item_under_its_own_name() {
         let op = copy(&["C:/s/a.txt", "C:/pf/b.txt"], "C:/PF");
         assert_eq!(
@@ -1004,6 +1006,7 @@ mod tests {
     /// The engine never writes over an item nobody decided about: only a free target, the item
     /// itself, or a file the user chose to replace that is still the one they saw.
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folder names ignore case")]
     fn nothing_is_written_over_without_a_decision() {
         let then = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
         let seen = Seen {

@@ -114,7 +114,7 @@ pick_language() {
     my $skip = 0;
     for (split /\n/, $b) {
       if (/^###\s*(.*)$/) {
-        $skip = $1 =~ /^(Arke version|Windows version|Build|Log|Before you submit)\b/i;
+        $skip = $1 =~ /^(Arke version|Windows version|System version|Platform|Build|Log|Before you submit)\b/i;
         next;
       }
       push @keep, $_ unless $skip;

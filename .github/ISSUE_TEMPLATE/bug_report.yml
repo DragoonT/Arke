@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        The quickest way to report a bug is from Arke itself: **Settings › About › Report a problem › Open an issue on GitHub**. It opens this form with your version, Windows build, settings and recent log already filled in, with your account, computer, server and file names taken out. Fill it in yourself if Arke won't start.
+        The quickest way to report a bug is from Arke itself: **Settings › About › Report a problem › Open an issue on GitHub**. It opens this form with your version, system, settings and recent log already filled in, with your account, computer, server and file names taken out. Fill it in yourself if Arke won't start.
 
         **One problem per issue.** Unrelated problems go in separate issues, so each one can be fixed and closed on its own.
   - type: textarea
@@ -34,12 +34,22 @@ body:
       placeholder: "0.1.0"
     validations:
       required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows
+        - Linux
+    validations:
+      required: true
+  # The id stays `windows`: Arke's "Report a problem" fills this field in by that name.
   - type: input
     id: windows
     attributes:
-      label: Windows version
-      description: Run `winver` to see it.
-      placeholder: "Windows 11 24H2 (26100.2033)"
+      label: System version
+      description: On Windows, run `winver` to see it. On Linux, the distribution, kernel and desktop.
+      placeholder: "Windows 11 24H2 (26100.2033), or Ubuntu 24.04, kernel 6.8, GNOME on Wayland"
     validations:
       required: true
   - type: dropdown
@@ -55,7 +65,7 @@ body:
     id: log
     attributes:
       label: Log
-      description: Filled in when you report from Arke (Settings › About › Report a problem), with names taken out. Otherwise the last lines of `%LOCALAPPDATA%\Arke\arke.log`; check them for names you'd rather not share.
+      description: Filled in when you report from Arke (Settings › About › Report a problem), with names taken out. Otherwise the last lines of `%LOCALAPPDATA%\Arke\arke.log` (Windows) or `~/.local/state/arke/arke.log` (Linux); check them for names you'd rather not share.
       render: text
   - type: checkboxes
     id: searched

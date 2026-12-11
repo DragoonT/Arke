@@ -353,6 +353,7 @@ impl Workspace {
     fn eject_drive_by(&mut self, drive: PathBuf, windows: bool, cx: &mut Context<Self>) {
         self.leave_drive(&drive, cx);
         let shell = Arc::clone(&self.active_view().read(cx).services.shell);
+        let offer_windows = shell.ejects_with_windows();
         let view = self.active_view().clone();
         let (tx, rx) = flume::bounded(1);
         let target = drive.clone();
@@ -393,7 +394,7 @@ impl Workspace {
                     }
                 };
                 let actions = if busy && !windows {
-                    Self::eject_actions(&drive, &notice, cx)
+                    Self::eject_actions(&drive, &notice, offer_windows, cx)
                 } else {
                     Vec::new()
                 };
@@ -407,10 +408,13 @@ impl Workspace {
         .detach();
     }
 
-    /// Retry and "Eject with Windows" on the notice that `drive` is in use (`notice`).
+    /// Retry and, where the shell has an eject of its own to hand over to (`offer_windows`,
+    /// [`crate::shell::Shell::ejects_with_windows`]), "Eject with Windows" on the notice that
+    /// `drive` is in use (`notice`).
     fn eject_actions(
         drive: &std::path::Path,
         notice: &str,
+        offer_windows: bool,
         cx: &Context<Self>,
     ) -> Vec<crate::explorer::NoticeAction> {
         let action = |label: String, windows: bool| {
@@ -425,10 +429,11 @@ impl Workspace {
                 }),
             }
         };
-        vec![
-            action(t!("toast.retry").into_owned(), false),
-            action(t!("eject.with_windows").into_owned(), true),
-        ]
+        let mut actions = vec![action(t!("toast.retry").into_owned(), false)];
+        if offer_windows {
+            actions.push(action(t!("eject.with_windows").into_owned(), true));
+        }
+        actions
     }
 
     fn disconnect_drive(&mut self, drive: PathBuf, cx: &mut Context<Self>) {

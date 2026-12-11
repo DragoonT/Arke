@@ -257,6 +257,10 @@ fn the_wheel_over_dimmed_settings_scrolls_the_page(cx: &mut TestAppContext) {
 /// Settings › Search: a service installed by another version of Arke offers Update next to
 /// Remove, and says why; an up-to-date one shows only Remove.
 #[gpui::test]
+#[cfg_attr(
+    not(any(windows, target_os = "linux")),
+    ignore = "the background service is Windows' and Linux's"
+)]
 fn an_outdated_search_service_offers_an_update(cx: &mut TestAppContext) {
     use crate::settings::SettingsStore;
     let fs = FakeFs::new();
@@ -300,6 +304,7 @@ fn an_outdated_search_service_offers_an_update(cx: &mut TestAppContext) {
 /// Enter takes the first, and the box is empty and ready for the next. A full path works as
 /// well; what is inside a folder left out isn't offered.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_folder_to_exclude_is_found_by_name(cx: &mut TestAppContext) {
     use crate::settings::SettingsStore;
     let fs = FakeFs::new();
@@ -388,6 +393,7 @@ fn a_folder_to_exclude_is_found_by_name(cx: &mut TestAppContext) {
 /// administrator still open File Explorer, the setting's row says so with "Fix", which asks for
 /// approval again (#451, #629). Not while the setting is off, not once they reach Arke, and "Fix"
 /// can't be pressed while a prompt is up.
+#[cfg(windows)]
 #[gpui::test]
 fn admin_programs_line_offers_a_fix_while_the_setting_is_on(cx: &mut TestAppContext) {
     use crate::platform::takeover::{

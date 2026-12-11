@@ -25,21 +25,55 @@ pub(crate) use crate::platform::disc::DiscMedia;
 pub(crate) use crate::platform::shell_new::{NewFill, NewType, NewTypes};
 
 // The data the platform layer works with (`platform/types.rs`).
+/// "Open with" apps, from the shell host (Windows only).
+#[cfg(windows)]
+pub(crate) use crate::platform::types::AssocApp;
 #[cfg(test)]
 pub(crate) use crate::platform::types::Holder;
 pub(crate) use crate::platform::types::{
-    Access, AssocApp, ClipboardData, ClipboardFiles, CloudScan, DragImage, DragImageRequest,
-    DragOffers, FileDetails, FileOp, FolderVisit, Found, ItemFailure, Landing, NetConnect,
-    OpOutcome, OpProgress, OsError, PdfRender, PickRequest, Placed, PutBack, RecycleIds,
-    RecycledItem, Seen, SettledOp, ShellMenu, ShellMenuEntry, TypeApp, Undo, VolumeInfo, WindowRef,
-    tidy_separators,
+    Access, ClipboardData, ClipboardFiles, CloudScan, DragImage, DragImageRequest, DragOffers,
+    FileDetails, FileOp, FolderVisit, Found, ItemFailure, Landing, NetConnect, OpOutcome,
+    OpProgress, OsError, PdfRender, PickRequest, Placed, PutBack, RecycleIds, RecycledItem, Seen,
+    SettledOp, ShellMenu, ShellMenuEntry, TypeApp, Undo, VolumeInfo, WindowRef, tidy_separators,
 };
 
 /// The system window GPUI draws `window` in, where the platform has one.
+/// A moment on the local wall clock, as each system's [`Shell::format_time_short`] reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WallClock {
+    pub(crate) year: i64,
+    pub(crate) month: u32,
+    pub(crate) day: u32,
+    pub(crate) hour: u32,
+    pub(crate) minute: u32,
+}
+
+/// [`Shell::format_time_short`] for `then`, seen at `now`: the time only today and yesterday, the
+/// month and day this year, the full date before.
+pub(crate) fn short_time_text(then: WallClock, now: WallClock) -> String {
+    let day_number = |t: WallClock| {
+        arke_core::time::days_from_civil(t.year, i64::from(t.month), i64::from(t.day))
+    };
+    let clock = format!("{:02}:{:02}", then.hour, then.minute);
+    let (m, d) = (then.month.to_string(), then.day.to_string());
+    match day_number(now) - day_number(then) {
+        0 => t!("time.today", time = clock).into_owned(),
+        1 => t!("time.yesterday", time = clock).into_owned(),
+        _ if then.year == now.year => t!("time.this_year", month = m, day = d).into_owned(),
+        _ => t!("time.date", year = then.year, month = m, day = d).into_owned(),
+    }
+}
+
+/// The system's handle of `window`: its HWND on Windows, its X11 window id under X11. None under
+/// Wayland, which has no handle a client could place, restore or order a window by.
 pub(crate) fn window_ref(window: &gpui::Window) -> Option<WindowRef> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(WindowRef::from_raw(h.hwnd.get())),
+        RawWindowHandle::Xcb(h) => isize::try_from(h.window.get())
+            .ok()
+            .map(WindowRef::from_raw),
+        RawWindowHandle::Xlib(h) => isize::try_from(h.window).ok().map(WindowRef::from_raw),
         _ => None,
     }
 }
@@ -75,6 +109,10 @@ pub(crate) fn open_groups<K: Eq>(
 /// Whether opening `path` runs it (a program, a script, an installer, a shortcut) rather than
 /// handing it to a viewer: these are never opened together with others (#747), each starts on its
 /// own as before. By extension, case-insensitive; no extension counts too. Pure.
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "files open together only through Windows' shell")
+)]
 pub(crate) fn runs_itself(path: &Path) -> bool {
     path.extension().is_none_or(|ext| {
         [
@@ -130,6 +168,13 @@ pub(crate) fn eject_error_text(error: &EjectError) -> String {
 /// Errors from [`Shell`] and its platform implementations (`win*.rs`). Display is the localized,
 /// user-facing text; callers put it in notices and banners as is.
 #[derive(Debug, thiserror::Error)]
+#[cfg_attr(
+    not(windows),
+    expect(
+        dead_code,
+        reason = "some failures only Windows' shell and shell host report"
+    )
+)]
 pub(crate) enum ShellError {
     /// A system call failed; shows the system's text for it.
     #[error("{0}")]
@@ -155,6 +200,14 @@ pub(crate) enum ShellError {
     /// Not available on this shell (default trait implementations).
     #[error("{}", t!("undo.unsupported"))]
     Unsupported,
+    /// The system has no way to ask for administrator permission (Linux: no `pkexec`, or no
+    /// polkit agent to show its prompt), so nothing ran as administrator.
+    #[error("{}", t!("elevate.no_prompt"))]
+    #[cfg_attr(
+        windows,
+        expect(dead_code, reason = "Windows always has its elevation prompt")
+    )]
+    NoAdminPrompt,
     /// A required environment variable (named) is not set.
     #[error("{0}")]
     MissingEnv(&'static str),
@@ -570,6 +623,10 @@ pub(crate) struct Place {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(windows),
+    expect(dead_code, reason = "WSL and cloud sync roots are Windows'")
+)]
 pub(crate) enum PlaceKind {
     Folder(KnownFolder),
     /// `space` is (free, total) bytes, queried only for fixed local disks.
@@ -680,6 +737,10 @@ pub(crate) fn redo_of(op: &FileOp, undo: &Undo) -> Option<FileOp> {
 
 /// How a drag into another program (Windows drag and drop) ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "only Windows' drag loop sees a drag come back")
+)]
 pub(crate) enum DragOutEnd {
     /// Dropped in another program, or cancelled. Arke's drag ends too.
     Finished,
@@ -908,6 +969,22 @@ pub(crate) trait Shell: Send + Sync + 'static {
     ) -> Result<DragOutEnd, ShellError> {
         let _ = (paths, offers, image, after_lost_press);
         Ok(DragOutEnd::Finished)
+    }
+    /// Starts [`Self::drag_out`] on systems where the drag runs in `window`'s own event loop
+    /// (Linux: Wayland's and X11's drag and drop), so the call can't wait for the drop: how it
+    /// ends comes through the receiver. `None`: the system has no such drag (or it couldn't
+    /// start), and [`Self::drag_out`] runs the drag to its end instead. UI thread, while the
+    /// button is down, outside GPUI's event dispatch.
+    fn start_drag_out(
+        &self,
+        paths: &[PathBuf],
+        offers: DragOffers,
+        after_lost_press: bool,
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) -> Option<flume::Receiver<DragOutEnd>> {
+        let _ = (paths, offers, after_lost_press, window, cx);
+        None
     }
     /// Whether another program's window is on top of `owner` at the cursor, such as a launcher
     /// toolbar or an always-on-top window: a drag over it belongs to Windows drag and drop even
@@ -1179,6 +1256,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn shell_menu_prefetch(&self) -> bool {
         true
     }
+    /// Whether "More options" may hold anything for `items` (full path, whether it is a folder;
+    /// with `background`, the one folder whose empty space it is), to leave it out when it can't.
+    /// Answered from what is known already, without waiting: UI thread.
+    fn has_shell_menu(&self, items: &[(PathBuf, bool)], background: bool) -> bool {
+        let _ = (items, background);
+        true
+    }
     /// Invokes entry `id` from [`Shell::shell_menu`]; the menu is released afterwards. `client_point` is where the
     /// right click happened (physical pixels in Arke's client area); some commands open windows there. Background thread.
     fn invoke_shell_menu(
@@ -1393,6 +1477,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = root;
         Err(ShellError::Unsupported)
     }
+    /// Whether [`Self::eject_with_windows`] is there to offer for a drive in use: Windows' eject
+    /// asks itself what to do about the program holding the drive. Linux's desktops have no such
+    /// question to hand over to (udisks only says the drive is busy), so there a drive in use
+    /// offers Retry alone.
+    fn ejects_with_windows(&self) -> bool {
+        cfg!(windows)
+    }
     /// Windows "Choose another app" dialog, as Explorer opens it, with "Always" (saved by
     /// Windows itself, never by Arke). Background thread.
     fn choose_app(&self, path: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {
@@ -1590,6 +1681,10 @@ pub(crate) trait Shell: Send + Sync + 'static {
 
 /// Shortcut file name such as `notes.txt - Shortcut.lnk` (localized; drive roots use the letter).
 /// Adds a number when `taken` reports the name exists.
+#[cfg_attr(
+    not(windows),
+    expect(dead_code, reason = "shortcut files (.lnk) are Windows'")
+)]
 pub(crate) fn shortcut_path(source: &Path, dest: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf {
     shortcut_path_named(
         source,
@@ -1600,6 +1695,10 @@ pub(crate) fn shortcut_path(source: &Path, dest: &Path, taken: impl Fn(&Path) ->
 }
 
 /// [`shortcut_path`] with the naming pattern from `label`, so tests do not depend on the locale.
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "shortcut files (.lnk) are Windows'")
+)]
 pub(crate) fn shortcut_path_named(
     source: &Path,
     dest: &Path,

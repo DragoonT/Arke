@@ -22,6 +22,9 @@
 //!   arke --thumb-host           (internal) hidden video thumbnail process, see `thumb_host.rs`
 //!   arke --video-host           (internal) hidden process playing Quick Look's videos, see `video_host.rs`
 //!   arke --pick-file            (internal) one file dialog for Settings, see `platform/src/windows/picker.rs`
+//!   arke --admin-helper         (internal, Linux, started by pkexec as root) runs one operation as
+//!                               administrator, see `platform/linux/admin.rs`
+//!   arke --polkit-policy        (Linux) prints the polkit action the packages install for it
 //!   arke -Embedding             (internal) COM starts Arke for the folder verbs, see
 //!                               `platform/windows/folder_com.rs`
 //!   arke --com-check            (internal) whether COM reaches that class
@@ -50,8 +53,8 @@ mod plural;
 
 // The design system and widgets live in arke-ui; they keep their paths here (`crate::theme`).
 use arke_ui::{
-    a11y, components, keynav, motion, popup, reorder, scrollbar, slider, splitter, text_input,
-    theme,
+    a11y, chrome, components, keynav, motion, popup, reorder, scrollbar, slider, splitter,
+    text_input, theme,
 };
 
 mod api;
@@ -67,9 +70,14 @@ mod build_info;
 mod caption;
 mod child_hosts;
 mod cli;
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "cloud sync roots are registered with Windows")
+)]
 mod cloud_places;
 mod commands;
 mod crashlog;
+mod disk_turns;
 mod explorer;
 mod external;
 mod finish_first;
@@ -175,17 +183,26 @@ use crate::tray::install_tray;
 use crate::window_place::use_mica;
 use arke_core::takeover::Target;
 
-/// Single binary: `arke.exe --indexd <command>` is the background service (arke-indexd) and opens
-/// no window.
-#[cfg(windows)]
-const INDEXD_ARG: &str = "--indexd";
+/// Single binary: `arke --indexd <command>` is the background service (arke-indexd) and opens no
+/// window.
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) const INDEXD_ARG: &str = "--indexd";
 
 /// Runs Arke with this process's command line: what `arke.exe` does (its `main` only calls
 /// this). Returns the process's exit code.
 pub fn run() -> std::process::ExitCode {
     text_input::set_edit_labels(edit_label);
     let args = text_args();
-    #[cfg(windows)]
+    // Started by the system's permission prompt (Linux's `pkexec`), the program is only the
+    // helper that runs an operation as administrator, before anything else is read or started.
+    #[cfg(not(windows))]
+    if let Some(code) = platform::sys::admin_helper(&args) {
+        return code;
+    }
+    if args.get(1).map(String::as_str) == Some(cli::VERSION_ARG) {
+        return cli::print_version();
+    }
+    #[cfg(any(windows, target_os = "linux"))]
     if args.get(1).map(String::as_str) == Some(INDEXD_ARG) {
         return arke_indexd::cli::run(args[2..].to_vec(), Some(INDEXD_ARG));
     }
@@ -223,7 +240,13 @@ pub fn run() -> std::process::ExitCode {
     // As the folder handler the shell hands over every folder, virtual ones included: what Arke
     // can't show goes to Explorer right away, before anything is initialized.
     if let Some(target) = args.path.as_deref().and_then(Path::to_str) {
-        match arke_core::takeover::route_argument(target) {
+        // A Linux desktop hands its file manager GIO's URIs too (`trash:///`, `sftp://`).
+        #[cfg(target_os = "linux")]
+        let route = arke_core::takeover::route_desktop_uri(target)
+            .unwrap_or_else(|| arke_core::takeover::route_argument(target));
+        #[cfg(not(target_os = "linux"))]
+        let route = arke_core::takeover::route_argument(target);
+        match route {
             arke_core::takeover::Route::Explorer(target) => {
                 hand_to_explorer(&target);
                 return std::process::ExitCode::SUCCESS;
@@ -243,6 +266,12 @@ pub fn run() -> std::process::ExitCode {
             arke_core::takeover::Route::Arke(Target::RecycleBin) => {
                 args.path = None;
                 args.page = Some(Page::RecycleBin);
+            }
+            // A server's URI from the desktop, in Arke's own spelling (`route_desktop_uri`).
+            arke_core::takeover::Route::Arke(Target::Folder(folder))
+                if arke_core::remote::is_remote(&folder) =>
+            {
+                args.path = Some(folder);
             }
             arke_core::takeover::Route::Arke(Target::Folder(_)) => {}
         }
@@ -307,6 +336,8 @@ fn app_main(mut args: Args) {
     platform::sys::refresh_ui_settings();
     rust_i18n::set_locale(&platform::sys::ui_locale());
     theme::set_mica_available(use_mica());
+    // On Linux this reads the package's marker file once; the settings page asks while it draws.
+    let _ = update::package_manager();
     // From here any filesystem call on this thread trips a debug assertion.
     arke_core::fs::mark_ui_thread();
     arke_core::archive::set_free_space(platform::sys::free_space);

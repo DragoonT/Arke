@@ -317,6 +317,13 @@ impl VirtualItem {
 
 /// An item given, and the part of [`Listing::items`] it is.
 #[derive(Debug)]
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(
+        dead_code,
+        reason = "virtual files for other programs are Windows only (#529)"
+    )
+)]
 pub(crate) struct Top {
     pub(crate) url: RemoteUrl,
     /// The item as it was given (the path the panes show it under).
@@ -334,11 +341,25 @@ pub(crate) struct Listing {
     /// Per item: a program read all of its bytes (folders: from the start).
     read: Vec<std::sync::atomic::AtomicBool>,
     /// A program said it moved the items (a cut): each original goes once it is read in full.
+    #[cfg_attr(
+        all(not(windows), not(test)),
+        expect(
+            dead_code,
+            reason = "virtual files for other programs are Windows only (#529)"
+        )
+    )]
     moved_out: std::sync::atomic::AtomicBool,
     /// Per top: its original was handed over for deletion already.
     taken: Vec<std::sync::atomic::AtomicBool>,
 }
 
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(
+        dead_code,
+        reason = "virtual files for other programs are Windows only (#529)"
+    )
+)]
 impl Listing {
     /// A program read all of item `index`.
     pub(crate) fn mark_read(&self, index: usize) {
@@ -482,6 +503,13 @@ pub(crate) struct RemoteItems {
     /// The items given (remote paths), in order.
     pub(crate) sources: Vec<PathBuf>,
     /// Cut: a program that moves them may have the originals deleted.
+    #[cfg_attr(
+        all(not(windows), not(test)),
+        expect(
+            dead_code,
+            reason = "virtual files for other programs are Windows only (#529)"
+        )
+    )]
     pub(crate) cut: bool,
     listing: Mutex<Option<Arc<Listing>>>,
 }
@@ -513,6 +541,13 @@ impl RemoteItems {
     }
 
     /// The listing if it is made already; never waits.
+    #[cfg_attr(
+        all(not(windows), not(test)),
+        expect(
+            dead_code,
+            reason = "virtual files for other programs are Windows only (#529)"
+        )
+    )]
     pub(crate) fn listed(&self) -> Option<Arc<Listing>> {
         self.listing.try_lock().and_then(|slot| slot.clone())
     }
@@ -767,6 +802,13 @@ static CHANGED: std::sync::OnceLock<flume::Sender<PathBuf>> = std::sync::OnceLoc
 /// A remote folder changed outside Arke's own operations: a program moved cut items out of it
 /// (#529). Servers send no change notifications, so the panes showing it relist, as after an
 /// operation of Arke's. Any thread.
+#[cfg_attr(
+    not(windows),
+    expect(
+        dead_code,
+        reason = "virtual files for other programs are Windows only (#529)"
+    )
+)]
 pub(crate) fn changed_elsewhere(folder: PathBuf) {
     if let Some(changed) = CHANGED.get() {
         let _ = changed.send(folder);
@@ -1260,6 +1302,21 @@ impl Shell for RemoteShell {
         }
         self.inner.drag_out(paths, offers, image, after_lost_press)
     }
+    fn start_drag_out(
+        &self,
+        paths: &[PathBuf],
+        offers: crate::shell::DragOffers,
+        after_lost_press: bool,
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) -> Option<flume::Receiver<DragOutEnd>> {
+        // As `drag_out`: remote items go as virtual files, which only `drag_out_remote` has.
+        if paths.iter().any(|p| remote(p).is_some()) {
+            return None;
+        }
+        self.inner
+            .start_drag_out(paths, offers, after_lost_press, window, cx)
+    }
     fn drag_out_remote(
         &self,
         items: &Arc<RemoteItems>,
@@ -1465,6 +1522,10 @@ impl Shell for RemoteShell {
         }
         self.inner.shell_menu(paths, background, extended)
     }
+    fn has_shell_menu(&self, items: &[(PathBuf, bool)], background: bool) -> bool {
+        items.iter().all(|(p, _)| remote(p).is_none())
+            && self.inner.has_shell_menu(items, background)
+    }
     fn shell_menu_prefetch(&self) -> bool {
         self.inner.shell_menu_prefetch()
     }
@@ -1663,6 +1724,9 @@ impl Shell for RemoteShell {
     }
     fn eject_with_windows(&self, root: &Path) -> Result<(), ShellError> {
         self.inner.eject_with_windows(root)
+    }
+    fn ejects_with_windows(&self) -> bool {
+        self.inner.ejects_with_windows()
     }
     fn format_drive(&self, root: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {
         if remote(root).is_some() {
@@ -2113,6 +2177,7 @@ pub(crate) mod tests {
     /// At start, old staging folders and old downloads go; recent ones, a download open in a
     /// program and folders Arke doesn't make stay (#529).
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows creation times and sharing modes")]
     fn old_copies_are_pruned_and_recent_or_open_ones_kept() {
         let dir = tempfile::Builder::new()
             .prefix("arke-prune-test-")

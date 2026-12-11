@@ -2059,6 +2059,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folder names ignore case")]
     fn the_recent_list_shows_each_place_once_and_at_most_twenty() {
         let paths = |list: &[&str]| list.iter().map(PathBuf::from).collect::<Vec<_>>();
         assert_eq!(
@@ -2075,6 +2076,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows drive letters")]
     fn splits_typed_paths() {
         let base = Path::new(r"C:\home");
         assert_eq!(

@@ -21,17 +21,57 @@ use crate::assets::Icon;
 
 // --- Type ---
 
-/// Default UI font.
-pub const DEFAULT_UI_FONT: &str = "Segoe UI Variable Text";
+/// The UI font Windows 11 uses, the default until [`set_system_fonts`] says otherwise.
+const WINDOWS_UI_FONT: &str = "Segoe UI Variable Text";
+
+/// Monospace text in the interface: a host key's fingerprint, a text file's preview, the log in
+/// a report. Windows Terminal and Visual Studio install it; DirectWrite falls back to another
+/// monospace font where it is missing.
+const WINDOWS_MONO_FONT: &str = "Cascadia Mono";
+
+/// The system's UI and monospace fonts, where they aren't Windows' (`None`: Windows' own).
+static SYSTEM_FONTS: parking_lot::RwLock<(Option<gpui::SharedString>, Option<gpui::SharedString>)> =
+    parking_lot::RwLock::new((None, None));
+
+/// Sets the desktop's UI and monospace fonts, which the defaults follow (Linux reads them from
+/// the desktop's settings). `None` keeps Windows' font for that one. Returns whether they changed.
+pub fn set_system_fonts(ui: Option<&str>, mono: Option<&str>) -> bool {
+    let own = |name: Option<&str>| name.map(|n| gpui::SharedString::from(n.to_owned()));
+    let wanted = (own(ui), own(mono));
+    let mut fonts = SYSTEM_FONTS.write();
+    if *fonts == wanted {
+        return false;
+    }
+    *fonts = wanted;
+    drop(fonts);
+    LOOK.fetch_add(1, Ordering::Relaxed);
+    true
+}
+
+/// The default UI font: the system's.
+pub fn default_ui_font() -> gpui::SharedString {
+    SYSTEM_FONTS
+        .read()
+        .0
+        .clone()
+        .unwrap_or_else(|| WINDOWS_UI_FONT.into())
+}
+
+/// The monospace font: the system's.
+pub fn mono_font() -> gpui::SharedString {
+    SYSTEM_FONTS
+        .read()
+        .1
+        .clone()
+        .unwrap_or_else(|| WINDOWS_MONO_FONT.into())
+}
 
 /// User-selected UI font (`None` if unchanged).
 static FONT: parking_lot::RwLock<Option<gpui::SharedString>> = parking_lot::RwLock::new(None);
 
 /// UI font.
 pub(crate) fn ui_font() -> gpui::SharedString {
-    FONT.read()
-        .clone()
-        .unwrap_or_else(|| DEFAULT_UI_FONT.into())
+    FONT.read().clone().unwrap_or_else(default_ui_font)
 }
 
 /// Sets the UI font (empty string means default). Returns whether it changed.
@@ -109,11 +149,6 @@ pub fn set_backdrop(image: Option<(std::path::PathBuf, f32)>) -> bool {
 }
 /// The weight of emphasized text: headings, the selected item's name.
 pub const FW_STRONG: FontWeight = FontWeight::SEMIBOLD;
-
-/// Monospace text in the interface: a host key's fingerprint, a text file's preview, the log in
-/// a report. Windows Terminal and Visual Studio install it; DirectWrite falls back to another
-/// monospace font where it is missing.
-pub const MONO_FONT: &str = "Cascadia Mono";
 
 // --- Interface scale ---
 
@@ -417,6 +452,7 @@ scaled!(col_type, 130.);
 scaled!(col_size, 84.);
 scaled!(col_extension, 72.);
 scaled!(col_attributes, 64.);
+scaled!(col_permissions, 90.);
 scaled!(col_link_target, 240.);
 scaled!(col_dimensions, 110.);
 scaled!(col_location, 260.);
@@ -615,9 +651,9 @@ pub fn type_detail<E: gpui::Styled>(el: E) -> E {
     el.text_size(fs_12()).text_color(text_muted())
 }
 
-/// Monospace text in the interface ([`MONO_FONT`]): 12 px.
+/// Monospace text in the interface ([`mono_font`]): 12 px.
 pub fn type_mono<E: gpui::Styled>(el: E) -> E {
-    el.font_family(MONO_FONT).text_size(fs_12())
+    el.font_family(mono_font()).text_size(fs_12())
 }
 
 // --- Raw layer ---

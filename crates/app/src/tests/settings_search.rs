@@ -167,6 +167,27 @@ fn the_pages_are_listed_in_order(cx: &mut TestAppContext) {
     assert_eq!(tabs, page_names());
 }
 
+/// The names of the start at login and application menu rows, in each system's words (as
+/// `settings_panel/startup.rs` picks them).
+const AUTOSTART: &str = if cfg!(windows) {
+    "settings.autostart"
+} else {
+    "settings.autostart_linux"
+};
+const START_MENU: &str = if cfg!(windows) {
+    "settings.start_menu"
+} else {
+    "settings.start_menu_linux"
+};
+
+/// The rows that change only what Windows does: other systems don't show them, so their search
+/// doesn't find them either.
+const WINDOWS_ONLY: &[&str] = &[
+    "settings.fast_copy",
+    "settings.fast_recycle",
+    "settings.win_e",
+];
+
 /// Every row the pages had before they were rearranged is found by its name, on the page it
 /// moved to (each page notes its rows under its own index).
 #[gpui::test]
@@ -181,7 +202,7 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
             0,
             &[
                 "settings.language",
-                "settings.autostart",
+                AUTOSTART,
                 "settings.tray",
                 "settings.keep_running",
                 "backup.title",
@@ -280,7 +301,7 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
             &[
                 "settings.takeover",
                 "settings.win_e",
-                "settings.start_menu",
+                START_MENU,
                 "settings.external_preview",
                 "settings.external_copy",
             ],
@@ -304,10 +325,17 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
             cx.simulate_input(&title);
             settle(cx);
             let found = hits(cx);
-            assert!(
-                found.contains(&(*page, title.clone())),
-                "{title} on page {page}: {found:?}"
-            );
+            if cfg!(windows) || !WINDOWS_ONLY.contains(key) {
+                assert!(
+                    found.contains(&(*page, title.clone())),
+                    "{title} on page {page}: {found:?}"
+                );
+            } else {
+                assert!(
+                    !found.iter().any(|(_, hit)| *hit == title),
+                    "{title} is Windows' own: {found:?}"
+                );
+            }
         }
     }
 }
@@ -379,17 +407,14 @@ fn arrows_pick_a_hit_and_a_click_goes_there(cx: &mut TestAppContext) {
     let lit = (!page_names().contains(&title)).then_some(title);
     assert_eq!(target(&ws, cx), (page, lit));
 
-    let found = search(cx, &t!("settings.autostart").to_lowercase());
+    let found = search(cx, &t!(AUTOSTART).to_lowercase());
     assert_eq!(found.first().map(|h| h.0), Some(0), "{found:?}");
     let bounds = cx
         .debug_bounds("settings-search-hit 0")
         .expect("the first hit is drawn");
     cx.simulate_click(bounds.center(), gpui::Modifiers::none());
     settle(cx);
-    assert_eq!(
-        target(&ws, cx),
-        (0, Some(t!("settings.autostart").into_owned()))
-    );
+    assert_eq!(target(&ws, cx), (0, Some(t!(AUTOSTART).into_owned())));
 }
 
 /// Esc empties the box and the page shows again; Esc in the empty box gives the focus back to the
