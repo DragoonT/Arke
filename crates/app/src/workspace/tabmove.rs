@@ -290,6 +290,9 @@ impl Workspace {
             let local = w
                 .update(cx, |_, window, _| {
                     let bounds = window.bounds();
+                    super::pindrop::trace(format_args!(
+                        "tab released at {screen:?} over a window at {bounds:?}"
+                    ));
                     bounds.contains(&screen).then(|| screen - bounds.origin)
                 })
                 .ok()

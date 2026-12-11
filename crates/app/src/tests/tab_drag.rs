@@ -279,7 +279,11 @@ fn dropping_a_tab_on_another_windows_tabs_moves_it_there(cx: &mut TestAppContext
     // b dropped on the left half of c over there: before it. A quarter in, not the middle, where
     // the side is decided and a fraction of a pixel between the windows' coordinates tips it.
     start_tab_drag(cx, "tab-1");
-    let over = origin + point(slot.left() + slot.size.width / 4., slot.top() + px(3.));
+    // The release is in this window's coordinates, read from its place on the screen now.
+    let here = source
+        .update(cx, |_, window, _| window.bounds().origin)
+        .unwrap();
+    let over = origin - here + point(slot.left() + slot.size.width / 4., slot.top() + px(3.));
     release_at(cx, over, Modifiers::none());
     assert_eq!(workspaces(cx).len(), 2);
     assert_eq!(tabs_in(source, cx), [Some(p(r"C:\a"))]);
