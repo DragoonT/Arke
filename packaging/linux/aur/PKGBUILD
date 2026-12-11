@@ -39,6 +39,8 @@ package() {
         "$pkgdir/usr/share/applications/io.github.koimsurai.Arke.desktop"
     install -Dm644 share/polkit-1/actions/io.github.koimsurai.Arke.policy \
         "$pkgdir/usr/share/polkit-1/actions/io.github.koimsurai.Arke.policy"
+    install -Dm644 share/metainfo/io.github.koimsurai.Arke.metainfo.xml \
+        "$pkgdir/usr/share/metainfo/io.github.koimsurai.Arke.metainfo.xml"
     for icon in share/icons/hicolor/*/apps/io.github.koimsurai.Arke.*; do
         install -Dm644 "$icon" "$pkgdir/usr/$icon"
     done

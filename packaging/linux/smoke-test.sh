@@ -102,7 +102,8 @@ check_video_host /usr/bin/arke-video-host
 for file in "/usr/share/applications/$app_id.desktop" \
     "/usr/share/icons/hicolor/256x256/apps/$app_id.png" \
     "/usr/share/icons/hicolor/scalable/apps/$app_id.svg" \
-    "/usr/share/polkit-1/actions/$app_id.policy"; do
+    "/usr/share/polkit-1/actions/$app_id.policy" \
+    "/usr/share/metainfo/$app_id.metainfo.xml"; do
     [ -f "$file" ] || fail "the package has no $file"
 done
 grep -q '^Exec=arke %U$' "/usr/share/applications/$app_id.desktop" ||

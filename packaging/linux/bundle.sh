@@ -60,6 +60,12 @@ install -Dm644 "$work/entry.desktop" "$app/share/applications/$app_id.desktop"
 # packages to install; install.sh leaves it out (it names /usr/bin/arke, see README.md).
 "$app/bin/arke" --polkit-policy >"$work/arke.policy"
 install -Dm644 "$work/arke.policy" "$app/share/polkit-1/actions/$app_id.policy"
+# What software centers show (AppStream), with this release in it.
+epoch=${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct 2>/dev/null || date +%s)}
+release_date=$(date -u -d "@$epoch" +%Y-%m-%d)
+sed -e "s/@VERSION@/$version/" -e "s/@DATE@/$release_date/" \
+    "$here/$app_id.metainfo.xml" >"$work/metainfo.xml"
+install -Dm644 "$work/metainfo.xml" "$app/share/metainfo/$app_id.metainfo.xml"
 for size in 48 128 256; do
     install -Dm644 "$here/icons/arke-$size.png" \
         "$app/share/icons/hicolor/${size}x$size/apps/$app_id.png"
@@ -72,7 +78,6 @@ done
 
 # The same bytes for the same input: fixed owner, order and times, and gzip without a name or
 # time stamp.
-epoch=${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct 2>/dev/null || date +%s)}
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$epoch" \
     -C "$work" -cf - arke.app | gzip -9n >"$dist/$name.tar.gz"
 echo "bundle.sh: $dist/$name.tar.gz"

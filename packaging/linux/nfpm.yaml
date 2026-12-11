@@ -44,6 +44,12 @@ contents:
     expand: true
     file_info:
       mode: 0644
+  # What GNOME Software and KDE Discover show for Arke (AppStream).
+  - src: ${ARKE_APP_DIR}/share/metainfo/io.github.koimsurai.Arke.metainfo.xml
+    dst: /usr/share/metainfo/io.github.koimsurai.Arke.metainfo.xml
+    expand: true
+    file_info:
+      mode: 0644
   # "Continue as administrator": the prompt's words and `auth_admin_keep` for /usr/bin/arke
   # --admin-helper (crates/app/src/platform/linux/admin.rs).
   - src: ${ARKE_APP_DIR}/share/polkit-1/actions/io.github.koimsurai.Arke.policy
