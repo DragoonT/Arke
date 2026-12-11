@@ -645,7 +645,7 @@ impl GlobalSearch {
     pub(crate) fn set_service(&mut self, install: bool, cx: &mut Context<Self>) {
         // It installs into Program Files and the service list; a portable copy writes nothing
         // outside its folder (#345).
-        if self.service_busy || crate::paths::is_portable() {
+        if self.service_busy || crate::paths::is_portable() || service_from_config() {
             return;
         }
         // Single binary: the service is `arke --indexd …` (Windows copies it to Program Files on
@@ -710,6 +710,13 @@ impl GlobalSearch {
             service.rebuild();
         }
     }
+}
+
+/// Whether the system's configuration turns the service on or off, not Arke (NixOS): no install
+/// or remove button, a line saying how instead. Looked at once.
+pub(crate) fn service_from_config() -> bool {
+    static FROM_CONFIG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FROM_CONFIG.get_or_init(crate::platform::sys::search_service_from_config)
 }
 
 /// The oldest service program that still does everything this Arke needs from it. The service

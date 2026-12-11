@@ -2988,6 +2988,28 @@ settings.service_outdated:
   ru: "Установлена с другой версией Arke, поэтому в ней нет улучшений этой версии. Обновите ее; требуется разрешение администратора."
   fr: "Installé avec une autre version d'Arke, il ne bénéficie donc pas des améliorations de cette version. Mettez-le à jour pour qu'il corresponde ; nécessite l'approbation d'un administrateur."
   ko: "다른 버전의 Arke로 설치되어 이 버전의 개선 사항이 반영되지 않습니다. 업데이트하여 맞추세요. 관리자 승인이 필요합니다."
+settings.service_from_config:
+  en: "On NixOS, your system's configuration turns this on: import the NixOS module of Arke's flake (github:Koimsurai/arke-packages) and set programs.arke.searchService.enable = true."
+  zh-TW: "在 NixOS 上，這要在系統設定裡開啟：匯入 Arke 的 flake（github:Koimsurai/arke-packages）的 NixOS 模組，並設定 programs.arke.searchService.enable = true。"
+  zh-CN: "在 NixOS 上，这要在系统配置里开启：导入 Arke 的 flake（github:Koimsurai/arke-packages）的 NixOS 模块，并设置 programs.arke.searchService.enable = true。"
+  de: "Unter NixOS schaltet die Systemkonfiguration dies ein: Importieren Sie das NixOS-Modul von Arkes Flake (github:Koimsurai/arke-packages) und setzen Sie programs.arke.searchService.enable = true."
+  es: "En NixOS, esto se activa en la configuración del sistema: importe el módulo de NixOS del flake de Arke (github:Koimsurai/arke-packages) y establezca programs.arke.searchService.enable = true."
+  pt-BR: "No NixOS, isto é ativado na configuração do sistema: importe o módulo NixOS do flake do Arke (github:Koimsurai/arke-packages) e defina programs.arke.searchService.enable = true."
+  ja: "NixOS では、システムの設定でオンにします。Arke の flake（github:Koimsurai/arke-packages）の NixOS モジュールをインポートし、programs.arke.searchService.enable = true を設定してください。"
+  ru: "В NixOS это включается в конфигурации системы: импортируйте модуль NixOS из flake Arke (github:Koimsurai/arke-packages) и задайте programs.arke.searchService.enable = true."
+  fr: "Sous NixOS, cela s'active dans la configuration du système : importez le module NixOS du flake d'Arke (github:Koimsurai/arke-packages) et définissez programs.arke.searchService.enable = true."
+  ko: "NixOS에서는 시스템 구성에서 켭니다. Arke flake(github:Koimsurai/arke-packages)의 NixOS 모듈을 가져오고 programs.arke.searchService.enable = true로 설정하세요."
+settings.service_by_config:
+  en: Set in your system's configuration
+  zh-TW: 由系統設定決定
+  zh-CN: 由系统配置决定
+  de: In der Systemkonfiguration festgelegt
+  es: Definido en la configuración del sistema
+  pt-BR: Definido na configuração do sistema
+  ja: システムの設定で決まります
+  ru: "Задаётся в конфигурации системы"
+  fr: "Défini dans la configuration du système"
+  ko: "시스템 구성에서 설정됨"
 settings.service_update:
   en: Update
   zh-TW: 更新

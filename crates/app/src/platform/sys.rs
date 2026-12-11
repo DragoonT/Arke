@@ -28,6 +28,14 @@ pub(crate) use arke_indexd::client::{
 };
 #[cfg(windows)]
 pub(crate) use arke_indexd::sec::current_user_sid as search_service_user;
+// Whether the system's configuration (NixOS) decides if the service runs, not Arke's button
+#[cfg(target_os = "linux")]
+pub(crate) use arke_indexd::client::from_config as search_service_from_config;
+/// Whether the system's configuration decides if the search service runs: only on NixOS.
+#[cfg(not(target_os = "linux"))]
+pub(crate) const fn search_service_from_config() -> bool {
+    false
+}
 
 // Remote places: where remembered passwords go (Windows: Credential Manager), and phones and
 // other portable devices (Windows: WPD)

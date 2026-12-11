@@ -776,6 +776,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "known folders for ranking, read once",
     ),
     (
+        "global_search.rs FROM_CONFIG",
+        "whether this is NixOS, read once; doesn't change while Arke runs",
+    ),
+    (
         "global_search.rs LOCAL_SERVICE",
         "index handle for background searches; views draw the GlobalSearch store",
     ),

@@ -4,7 +4,11 @@
 //! - The program systemd starts as root must be one only root can change, or whoever could
 //!   change it would run what they like as root at the next boot. A package's `/usr/bin/arke`
 //!   is used where it is (an update of the package updates the service at its next start);
-//!   another copy, in a home folder say, is copied to `/usr/local/lib/arke-indexd` first.
+//!   another copy, in a home folder say, is copied to `/usr/local/sbin/arke-indexd` first.
+//! - Under SELinux (Fedora, RHEL) a service runs confined as `init_t`, which may not mark file
+//!   systems for fanotify, unless its program is labeled as one (`bin_t`, what the folders of
+//!   programs are), which moves it to `unconfined_service_t`. So the program is used where it is
+//!   only from such a folder; elsewhere (`/opt`, labeled `usr_t`) it is copied as well.
 //! - The unit runs it with only the rights it uses ([`unit`]).
 
 use std::io::{self, Write as _};
@@ -16,8 +20,17 @@ use super::service::Config;
 
 pub(crate) const UNIT_PATH: &str = "/etc/systemd/system/arke-indexd.service";
 const UNIT_NAME: &str = "arke-indexd.service";
-/// Where a program that isn't root's is copied to.
-const COPY_DIR: &str = "/usr/local/lib/arke-indexd";
+/// Where a program that isn't root's, or not in a folder of programs, is copied to.
+const COPY_PATH: &str = "/usr/local/sbin/arke-indexd";
+/// The folders of programs, labeled `bin_t` under SELinux.
+const PROGRAM_DIRS: [&str; 6] = [
+    "/usr/bin",
+    "/usr/sbin",
+    "/usr/local/bin",
+    "/usr/local/sbin",
+    "/bin",
+    "/sbin",
+];
 
 /// The systemd unit that runs `program` (with `prefix`, `--indexd` in Arke's own program).
 pub(crate) fn unit(program: &Path, prefix: Option<&str>) -> String {
@@ -47,7 +60,9 @@ RuntimeDirectoryMode=0755
 # fanotify and btrfs mounts; folder handles to paths; checking paths as each user.
 CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_READ_SEARCH CAP_SETUID CAP_SETGID
 AmbientCapabilities=
-NoNewPrivileges=yes
+# Not NoNewPrivileges: under SELinux it would keep the service in init_t, which can't use
+# fanotify on whole file systems, instead of moving it to unconfined_service_t. It runs nothing
+# else, so there's no program whose privileges it could gain.
 PrivateMounts=yes
 ProtectSystem=strict
 ProtectHome=read-only
@@ -79,6 +94,7 @@ WantedBy=multi-user.target
 /// Installs the service, or adds a user to it, and (re)starts it.
 pub(crate) fn install(uid: u32, prefix: Option<&str>) -> io::Result<()> {
     need_root()?;
+    not_nixos()?;
     let program = program()?;
     let config = Config::installed();
     std::fs::create_dir_all(&config.state)?;
@@ -100,19 +116,21 @@ pub(crate) fn install(uid: u32, prefix: Option<&str>) -> io::Result<()> {
 /// Stops and removes the service, its copy of the program and its journals.
 pub(crate) fn uninstall() -> io::Result<()> {
     need_root()?;
+    not_nixos()?;
     if Path::new(UNIT_PATH).exists() {
         // Failing to stop it (already stopped, systemd not running) doesn't stop the removal.
         let _ = systemctl(&["disable", "--now", UNIT_NAME]);
         std::fs::remove_file(UNIT_PATH)?;
         let _ = systemctl(&["daemon-reload"]);
     }
-    for dir in [Path::new(COPY_DIR), &Config::installed().state] {
-        match std::fs::remove_dir_all(dir) {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
-            _ => {}
-        }
+    match std::fs::remove_file(COPY_PATH) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
+        _ => {}
     }
-    Ok(())
+    match std::fs::remove_dir_all(Config::installed().state) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+        _ => Ok(()),
+    }
 }
 
 fn need_root() -> io::Result<()> {
@@ -127,25 +145,64 @@ fn need_root() -> io::Result<()> {
     }
 }
 
-/// The program for systemd to run: this one where only root can change it, a copy otherwise.
+/// Whether this is NixOS (it marks itself with `/etc/NIXOS`).
+pub(crate) fn nixos() -> bool {
+    Path::new("/etc/NIXOS").exists()
+}
+
+/// NixOS builds `/etc` from its configuration: a unit written there would be read-only, or gone
+/// at the next switch. The configuration turns the service on instead.
+fn not_nixos() -> io::Result<()> {
+    if nixos() {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "on NixOS, turn the service on in the system's configuration: \
+             programs.arke.searchService.enable = true; from github:Koimsurai/arke-packages \
+             (see its README)",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+/// The program for systemd to run: this one where only root can change it and it is in a folder
+/// of programs, a copy otherwise (see the module docs).
 fn program() -> io::Result<PathBuf> {
     let this = std::env::current_exe()?.canonicalize()?;
-    if roots_alone(&this) {
+    if in_place(&this) {
         return Ok(this);
     }
-    let copy = Path::new(COPY_DIR).join("arke");
-    std::fs::create_dir_all(COPY_DIR)?;
-    std::fs::set_permissions(COPY_DIR, std::fs::Permissions::from_mode(0o755))?;
-    write(&copy, &std::fs::read(&this)?, 0o755)?;
-    Ok(copy)
+    let copy = Path::new(COPY_PATH);
+    if let Some(dir) = copy.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    write(copy, &std::fs::read(&this)?, 0o755)?;
+    Ok(copy.to_path_buf())
+}
+
+/// Whether the service can run `path` where it is.
+fn in_place(path: &Path) -> bool {
+    path.parent()
+        .is_some_and(|dir| PROGRAM_DIRS.iter().any(|d| dir == Path::new(d)))
+        && roots_alone(path)
 }
 
 /// Whether only root can change `path`: it and every folder above are root's, and nobody else
-/// may write to them.
+/// may write to them. Root's group writing is root (Fedora Cloud's `/` is `rwxrwxr-x`).
 fn roots_alone(path: &Path) -> bool {
     path.ancestors().all(|p| {
-        std::fs::symlink_metadata(p).is_ok_and(|meta| meta.uid() == 0 && meta.mode() & 0o022 == 0)
+        let alone = std::fs::symlink_metadata(p)
+            .is_ok_and(|meta| only_root_writes(meta.uid(), meta.gid(), meta.mode()));
+        if !alone {
+            log::info!("{} can be changed by others than root", p.display());
+        }
+        alone
     })
+}
+
+/// Whether a file or folder of this owner, group and mode can be changed by root alone.
+const fn only_root_writes(uid: u32, gid: u32, mode: u32) -> bool {
+    uid == 0 && mode & 0o002 == 0 && (mode & 0o020 == 0 || gid == 0)
 }
 
 /// Adds `uid` to the users the service answers.
@@ -208,6 +265,25 @@ mod tests {
         );
         let text = unit(Path::new("/opt/x/arke-indexd"), None);
         assert!(text.contains("ExecStart=\"/opt/x/arke-indexd\" run\n"));
+    }
+
+    #[test]
+    fn only_root_may_change_what_the_service_runs() {
+        assert!(only_root_writes(0, 0, 0o40755));
+        // Fedora Cloud's `/`: root's group writes.
+        assert!(only_root_writes(0, 0, 0o40775));
+        assert!(!only_root_writes(0, 100, 0o40775), "another group writes");
+        assert!(!only_root_writes(0, 0, 0o40777), "anyone writes");
+        assert!(!only_root_writes(1000, 1000, 0o100755), "a user's");
+        assert!(in_place(Path::new("/usr/bin/sh")) || !roots_alone(Path::new("/usr/bin/sh")));
+        assert!(
+            !in_place(Path::new("/opt/arke/arke")),
+            "not a folder of programs"
+        );
+        assert!(
+            !in_place(Path::new("/usr/lib/arke")),
+            "not a folder of programs"
+        );
     }
 
     #[test]

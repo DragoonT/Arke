@@ -1397,10 +1397,14 @@ fn index_controls(cursor: Option<PanelItem>, cx: &mut Context<Explorer>) -> Vec<
     };
     let (service, rebuild) = index_control_state(cx);
     let status = global.read(cx).status;
+    // NixOS: the button can't install it; it says how to.
+    let from_config = crate::global_search::service_from_config();
     let mut out = Vec::new();
     if let Some((installed, busy)) = service {
         let tip = if busy {
             t!("search.service_busy")
+        } else if !installed && from_config {
+            t!("settings.service_from_config")
         } else if !installed {
             t!("search.service_install")
         } else if status.live {

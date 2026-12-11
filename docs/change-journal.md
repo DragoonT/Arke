@@ -86,7 +86,24 @@ administrator password.
   anew and Arke walks that disk once. Changes made while the service isn't running (the last
   moments of a shutdown, another system on the same disk) aren't recorded; Arke's daily check
   catches them.
+- **Which program it runs.** A package's `/usr/bin/arke`, where it is, so updating the package
+  updates the service. Arke run from anywhere else (the tarball in a home folder, `/opt`) is
+  copied to `/usr/local/sbin/arke-indexd` first: what runs as root must be something only root
+  can change, and under SELinux (Fedora, RHEL) only a program in a folder of programs may run
+  unconfined, as the service needs to follow whole file systems.
+- **Disks mounted later** (USB drives, `nofail` and automounted disks) are followed from the
+  first time Arke asks about them: Arke walks such a disk once, then follows it. When a disk at a
+  folder Arke indexes is unmounted, or another is mounted there, Arke walks that folder again.
 - **Network and FUSE file systems** aren't followed: Arke watches those itself.
+- **NixOS** builds `/etc` from its configuration, so the switch can't add the service there.
+  Import the NixOS module of Arke's flake and turn it on in the configuration instead:
+
+  ```nix
+  # flake.nix: inputs.arke-packages.url = "github:Koimsurai/arke-packages";
+  imports = [ inputs.arke-packages.nixosModules.default ];
+  programs.arke.enable = true;
+  programs.arke.searchService.enable = true;  # every normal user; or set .users
+  ```
 - **Removing it.** Turn the switch off again, or run `sudo arke --indexd uninstall`. Removing
   Arke's package without doing so leaves a service that no longer starts; the command above, run
   with a copy of Arke, removes it.

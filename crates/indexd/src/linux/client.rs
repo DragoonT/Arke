@@ -27,6 +27,12 @@ pub fn installed() -> bool {
     Path::new(super::install::UNIT_PATH).exists()
 }
 
+/// Whether the system's configuration, not Arke, says whether the service runs: on NixOS, whose
+/// `/etc` is built from that configuration, `programs.arke.searchService` of Arke's flake.
+pub fn from_config() -> bool {
+    super::install::nixos()
+}
+
 /// The running service's version, which it writes down as it starts: Arke compares it with its
 /// own. `None` when it never ran.
 pub fn installed_version() -> Option<String> {
