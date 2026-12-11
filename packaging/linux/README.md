@@ -22,6 +22,20 @@ again updates or repairs the install; `sh install.sh --uninstall` removes it.
 `ARKE_VERSION=<version>` picks a release, `ARKE_BUNDLE_PATH=<tarball>` installs a file you already
 have.
 
+With `--package` it installs for the whole system through the package manager instead, which
+then keeps Arke up to date:
+
+```sh
+curl -fsSL https://github.com/Koimsurai/Arke/releases/latest/download/install.sh | sh -s -- --package
+```
+
+It finds apt, zypper, dnf or pacman, adds Arke's signed repository for it (see [Updates](#updates))
+with sudo, and installs the package `arke`. The repository's key is trusted only if its file's
+SHA-256 is the one `install.sh` names (no gpg needed; pacman's `--lsign-key` takes the
+fingerprint as well). The channel is stable once that has Arke for Linux, else rc;
+`ARKE_CHANNEL=stable|rc` picks one, and a channel with no Arke yet stops it before anything on
+the system changes.
+
 ## Preview
 
 Until Linux leaves preview, only RCs (`v1.2.3-rc.N`) have Linux files: a stable tag publishes
