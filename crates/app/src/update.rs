@@ -899,8 +899,11 @@ pub(crate) enum PackageManager {
     Zypper,
     /// An Arch Linux package (`.pkg.tar.zst`, or the AUR's `arke-bin`)
     Pacman,
-    /// A Nix package (NixOS, or Nix elsewhere): its program is in the read-only Nix store
+    /// A Nix package in a user's profile (`nix profile`, NixOS or Nix elsewhere): its program is
+    /// in the read-only Nix store
     Nix,
+    /// A Nix package of NixOS's system configuration
+    NixOs,
 }
 
 impl PackageManager {
@@ -913,6 +916,7 @@ impl PackageManager {
             Self::Zypper => "zypper",
             Self::Pacman => "pacman",
             Self::Nix => "Nix",
+            Self::NixOs => "NixOS",
         }
     }
 
@@ -926,6 +930,7 @@ impl PackageManager {
             Self::Zypper => "sudo zypper update arke",
             Self::Pacman => "sudo pacman -Syu",
             Self::Nix => "nix profile upgrade arke",
+            Self::NixOs => "sudo nixos-rebuild switch --upgrade",
         }
     }
 
@@ -943,6 +948,7 @@ impl PackageManager {
             Self::Zypper => "sudo zypper remove arke",
             Self::Pacman => "sudo pacman -R arke",
             Self::Nix => "nix profile remove arke",
+            Self::NixOs => "sudo nixos-rebuild switch",
         }
     }
 }
@@ -955,7 +961,16 @@ pub(crate) fn package_manager() -> Option<PackageManager> {
     *FOUND.get_or_init(|| {
         let exe = std::env::current_exe().ok()?;
         if !cfg!(windows) {
-            return packaged_by(&exe, PACKAGED_BY, Path::new("/usr/bin/zypper").exists());
+            let found = packaged_by(&exe, PACKAGED_BY, Path::new("/usr/bin/zypper").exists());
+            if found == Some(PackageManager::Nix) {
+                let home = std::env::var_os("HOME").map(PathBuf::from);
+                return Some(nix_install(
+                    &exe,
+                    Path::new("/etc/NIXOS").exists(),
+                    &nix_profiles(home.as_deref()),
+                ));
+            }
+            return found;
         }
         let scoop_roots = ["SCOOP", "SCOOP_GLOBAL"]
             .iter()
@@ -963,6 +978,31 @@ pub(crate) fn package_manager() -> Option<PackageManager> {
             .collect::<Vec<_>>();
         package_manager_for(&exe, &scoop_roots)
     })
+}
+
+/// The user's Nix profiles under `home`, where `nix profile` (and `nix-env`) install.
+fn nix_profiles(home: Option<&Path>) -> Vec<PathBuf> {
+    let Some(home) = home else {
+        return Vec::new();
+    };
+    vec![
+        home.join(".nix-profile"),
+        home.join(".local/state/nix/profile"),
+    ]
+}
+
+/// Who updates an Arke from the Nix store: NixOS's configuration, unless the program is the one
+/// a user's profile (`profiles`) runs, or the system isn't NixOS (`nixos`).
+fn nix_install(exe: &Path, nixos: bool, profiles: &[PathBuf]) -> PackageManager {
+    let exe = std::fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+    let in_profile = profiles.iter().any(|profile| {
+        std::fs::canonicalize(profile.join("bin/arke")).is_ok_and(|program| program == exe)
+    });
+    if nixos && !in_profile {
+        PackageManager::NixOs
+    } else {
+        PackageManager::Nix
+    }
 }
 
 /// Set when Arke is compiled for a distribution's own package (`ARKE_PACKAGED_BY=rpm cargo build
@@ -2036,6 +2076,26 @@ mod tests {
             packaged_by(&elsewhere, Some("nix"), false),
             Some(PackageManager::Nix)
         );
+    }
+
+    /// On NixOS an Arke from the store is the system configuration's, unless a user's profile
+    /// runs it; elsewhere Nix installs only into profiles.
+    #[cfg(unix)]
+    #[test]
+    fn nixos_tells_a_profile_from_the_system() {
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let store = tmp_dir.path().join("store").join("0abc-arke").join("bin");
+        std::fs::create_dir_all(&store).unwrap();
+        let exe = store.join("arke");
+        std::fs::write(&exe, b"").unwrap();
+        let profile = tmp_dir.path().join("profile");
+        let profiles = [profile.clone()];
+        assert_eq!(nix_install(&exe, true, &profiles), PackageManager::NixOs);
+        assert_eq!(nix_install(&exe, false, &profiles), PackageManager::Nix);
+        std::fs::create_dir_all(profile.join("bin")).unwrap();
+        std::os::unix::fs::symlink(&exe, profile.join("bin/arke")).unwrap();
+        assert_eq!(nix_install(&exe, true, &profiles), PackageManager::Nix);
+        assert_eq!(nix_profiles(None), Vec::<PathBuf>::new());
     }
 
     /// A tarball update puts only its program and video host in place, executable, keeping the
