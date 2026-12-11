@@ -64,7 +64,7 @@ it). To end the preview, set `LINUX_STABLE` to `true` before tagging the stable 
   (release.yml's `smoke-linux` job: Debian 12, Ubuntu 22.04 and 24.04, Fedora, AlmaLinux 9,
   Arch, openSUSE Tumbleweed).
 
-The AUR package and the Nix flake are in
+The AUR package's recipe and the Nix flake are in
 [Koimsurai/arke-packages](https://github.com/Koimsurai/arke-packages) with the repositories, as
 they are made from a release after it is out.
 
@@ -123,13 +123,14 @@ Arke's. A package installed from a release with no repository set up gets a line
 Updates saying how to add one.
 
 The same workflow keeps the official Nix flake (`nix profile install
-github:Koimsurai/arke-packages`) on each channel's newest release, after building it, and
-publishes each stable release to the AUR as `arke-bin` (its `packaged-by` says `aur`).
+github:Koimsurai/arke-packages`) on each channel's newest release, after building it. Once
+Arke has an AUR account it also publishes each stable release there as `arke-bin` (its
+`packaged-by` says `aur`); until then nothing on the AUR is Arke's.
 
 ## Official channels
 
 Arke is only published, by its maintainer, through: the GitHub releases and their `install.sh`;
-the package repositories, the flake and `arke-bin` from Koimsurai/arke-packages; Scoop's
+the package repositories and the flake from Koimsurai/arke-packages; Scoop's
 Koimsurai bucket and winget (`Koimsurai.Arke`). Anyone may package Arke elsewhere (it is
 AGPL-3.0); such packages are their packagers'. A report about one is checked against an official
 build first: Settings › About › Report a problem says where Arke was installed from.
