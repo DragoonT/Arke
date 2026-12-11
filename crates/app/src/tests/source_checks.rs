@@ -1102,6 +1102,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
     ),
     ("update.rs FOUND", "how Arke was installed, read once"),
     (
+        "update.rs MISSING",
+        "whether a package install has Arke's repository, read once",
+    ),
+    (
         "update.rs JUST_UPDATED",
         "this process is the new version; read at startup",
     ),
