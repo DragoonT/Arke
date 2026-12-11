@@ -866,7 +866,14 @@ fn report<T: 'static>(
         && e.bounds.contains(&pos)
     {
         let area = f32::from(e.bounds.size.width) * f32::from(e.bounds.size.height);
-        if hover.place.as_ref().is_none_or(|p| area < p.area) {
+        // The same place answering again at the same spot replaces its answer: a drag held still
+        // (Windows repeats DragOver) must see what changed since, such as the folder check
+        // landing, or the favorites never offer to add the folders until the mouse moves.
+        if hover
+            .place
+            .as_ref()
+            .is_none_or(|p| area < p.area || p.key == place.key)
+        {
             hover.place = Some(HoveredPlace {
                 area,
                 key: place.key.clone(),
