@@ -479,6 +479,13 @@ impl Service {
                 Self::end(&volume);
                 self.save_list();
             }
+            // Followers look again whether their folder is still on the disk they follow. Under
+            // the journal's lock, which they hold from that look until they wait: none misses it.
+            let volumes: Vec<Arc<Volume>> = self.volumes.lock().values().cloned().collect();
+            for volume in volumes {
+                drop(volume.log.lock());
+                volume.changed.notify_all();
+            }
         }
     }
 

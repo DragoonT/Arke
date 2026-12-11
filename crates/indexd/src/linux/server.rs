@@ -113,10 +113,18 @@ fn serve(service: &Service, mut stream: UnixStream) -> io::Result<()> {
 
 /// Sends the changes after `from`, says when they're all sent, then sends new ones as they
 /// come, until Arke hangs up or the journal starts anew.
+///
+/// The mount `root` is on when following starts is its boundary. Once that changes (the disk at
+/// `root` was unmounted, or one was mounted there), Arke loses its place: what it indexed there
+/// is another disk's now, and it walks it again and asks for that disk's position.
 fn follow(service: &Service, stream: &mut UnixStream, root: &Path, from: Cursor) -> io::Result<()> {
     let Some(volume) = service.volume_of(root) else {
         return send(stream, &Reply::Lost);
     };
+    let Some(boundary) = service.mounts().of(root).map(|m| m.point.clone()) else {
+        return send(stream, &Reply::Lost);
+    };
+    let moved = || service.mounts().of(root).map(|m| &m.point) != Some(&boundary);
     let mut sight = Sight::default();
     let mut at = from;
     let mut caught_up = false;
@@ -124,6 +132,10 @@ fn follow(service: &Service, stream: &mut UnixStream, root: &Path, from: Cursor)
         let next = {
             let mut log = volume.log.lock();
             loop {
+                // Told on every mount and unmount too.
+                if moved() {
+                    break Some(Since::Lost);
+                }
                 match log.since(at, BATCH) {
                     Since::Changes(changes, _) if changes.is_empty() && caught_up => {
                         if volume.changed.wait_for(&mut log, PING_EVERY).timed_out() {
@@ -140,12 +152,11 @@ fn follow(service: &Service, stream: &mut UnixStream, root: &Path, from: Cursor)
             Some(Since::Changes(changes, cursor)) => {
                 let last = changes.len() < BATCH;
                 let mounts = service.mounts();
-                let boundary = mounts.of(root).map(|m| m.point.clone());
                 let changes: Vec<Change> = changes
                     .into_iter()
                     .filter(|c| {
                         c.path.starts_with(root)
-                            && mounts.of(&c.path).map(|m| &m.point) == boundary.as_ref()
+                            && mounts.of(&c.path).map(|m| &m.point) == Some(&boundary)
                             && sight.sees(&c.path)
                     })
                     .collect();

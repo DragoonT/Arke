@@ -18,6 +18,8 @@
 //! - A folder created or moved in is watched too, and what is already in it is reported: it may
 //!   have filled before its watch was added. A folder moved away loses its watches (moved within
 //!   the tree, it is watched again under its new name).
+//! - A disk mounted at the root, or unmounted from it, asks for a walk: the root has other
+//!   contents now, and inotify, watching the folder underneath, says nothing.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::CString;
@@ -131,6 +133,9 @@ fn arm_with(
         by_wd: HashMap::new(),
         by_path: BTreeMap::new(),
         partial: false,
+        root: root.to_path_buf(),
+        root_dev: device(root),
+        mounts: std::fs::File::open("/proc/self/mountinfo").ok(),
     };
     match tree.add(root) {
         Added::Watched | Added::Known => {}
@@ -213,6 +218,18 @@ struct Tree {
     by_path: BTreeMap<PathBuf, i32>,
     /// Some folders aren't watched for want of watches.
     partial: bool,
+    root: PathBuf,
+    /// The file system the root was on when watching started.
+    root_dev: Option<u64>,
+    /// The mount table, which says when it changes: a disk mounted at the root (or unmounted
+    /// from it) gives the root other contents, and no inotify event says so.
+    mounts: Option<std::fs::File>,
+}
+
+/// The file system `path` is on.
+fn device(path: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt as _;
+    std::fs::metadata(path).ok().map(|m| m.dev())
 }
 
 impl Drop for Tree {
@@ -344,9 +361,18 @@ impl Tree {
                     events: libc::POLLIN,
                     revents: 0,
                 },
+                // A negative descriptor is left out.
+                libc::pollfd {
+                    fd: self
+                        .mounts
+                        .as_ref()
+                        .map_or(-1, std::os::fd::AsRawFd::as_raw_fd),
+                    events: libc::POLLPRI,
+                    revents: 0,
+                },
             ];
-            // SAFETY: `fds` holds two initialized pollfd structs and outlives the call.
-            let ready = unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
+            // SAFETY: `fds` holds three initialized pollfd structs and outlives the call.
+            let ready = unsafe { libc::poll(fds.as_mut_ptr(), 3, -1) };
             if ready < 0 {
                 if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
                     continue;
@@ -356,6 +382,20 @@ impl Tree {
             }
             if fds[1].revents != 0 {
                 return;
+            }
+            if fds[2].revents != 0 {
+                let now = device(&self.root);
+                if now != self.root_dev {
+                    log::info!(
+                        "tree watch: another disk at {} now, walking it again",
+                        self.root.display()
+                    );
+                    self.root_dev = now;
+                    on_event(WatchEvent::Rescan);
+                }
+            }
+            if fds[0].revents == 0 {
+                continue;
             }
             let bytes = std::mem::size_of_val(buf.as_slice());
             // SAFETY: reads at most `bytes` bytes into `buf`, which is that long.
@@ -530,6 +570,52 @@ mod tests {
     /// Gives a missing report time to show up before saying it didn't.
     fn settle() {
         std::thread::sleep(Duration::from_millis(300));
+    }
+
+    /// As root (the container tests): a disk mounted at the root, then unmounted, each asks for
+    /// a walk; one mounted elsewhere doesn't.
+    #[test]
+    fn a_disk_mounted_at_the_root_asks_for_a_walk() {
+        // SAFETY: no arguments.
+        if unsafe { libc::geteuid() } != 0 {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("usb");
+        let elsewhere = dir.path().join("other");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(&elsewhere).unwrap();
+        let (_armed, seen, _) = watch(&root, 100);
+        let mount = |at: &Path| {
+            let target = CString::new(at.as_os_str().as_bytes()).unwrap();
+            // SAFETY: NUL-terminated strings that live across the call.
+            let done = unsafe {
+                libc::mount(
+                    c"tmpfs".as_ptr(),
+                    target.as_ptr(),
+                    c"tmpfs".as_ptr(),
+                    0,
+                    std::ptr::null(),
+                )
+            };
+            assert_eq!(done, 0, "{}", io::Error::last_os_error());
+            target
+        };
+        let unmount = |target: &CString| {
+            // SAFETY: a NUL-terminated string that lives across the call.
+            let done = unsafe { libc::umount2(target.as_ptr(), libc::MNT_DETACH) };
+            assert_eq!(done, 0);
+        };
+        let other = mount(&elsewhere);
+        settle();
+        assert_eq!(seen.lock().rescans, 0, "a mount elsewhere");
+        let usb = mount(&root);
+        settle();
+        assert_eq!(seen.lock().rescans, 1, "mounted at the root");
+        unmount(&usb);
+        settle();
+        assert_eq!(seen.lock().rescans, 2, "unmounted from the root");
+        unmount(&other);
     }
 
     #[test]
