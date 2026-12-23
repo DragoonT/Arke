@@ -720,6 +720,55 @@ fn a_pinned_row_drawn_ahead_has_its_access_key(cx: &mut TestAppContext) {
     assert_eq!(view.update(cx, |v, _| access(v)), Some('N'));
 }
 
+/// #2594: an extension that makes its submenu only for the first that asks keeps it, whether the
+/// whole Windows menu, where it is a plain item then, comes after it or before.
+#[gpui::test]
+fn a_submenu_only_its_source_has_stays_one(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![file("a.txt", 1)]);
+    let shell = shell_with_extensions();
+    let item = |id: u32, label: &str| ShellMenuEntry::Item {
+        access: None,
+        id,
+        verb: None,
+        label: label.into(),
+        enabled: true,
+        checked: false,
+        default: false,
+        icon: None,
+    };
+    offer(&shell, |_| {
+        vec![ShellMenuEntry::Submenu {
+            label: OTHER.into(),
+            access: None,
+            enabled: true,
+            icon: None,
+            children: vec![item(4, "Convert")],
+            lazy: None,
+        }]
+    });
+    *shell.extra_menu.lock() = vec![item(3, OTHER)];
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    pin_known(cx, &[(OTHER, OTHER_OWNER)]);
+    let submenu = format!("{OTHER} ›");
+    for part_first in [true, false] {
+        let (whole, parts) = hold_both(&shell);
+        right_click(&view, cx, Some(0));
+        if part_first {
+            answer_parts(&shell, &parts, 1, &view, cx);
+            answer_whole(&shell, &whole, &view, cx);
+        } else {
+            answer_whole(&shell, &whole, &view, cx);
+            answer_parts(&shell, &parts, 1, &view, cx);
+        }
+        let rows = rows_above_more_options(&view, cx);
+        assert!(rows.contains(&submenu), "{part_first}: {rows:?}");
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+    }
+}
+
 /// The whole Windows menu in without a pinned command greys its row in its place, also before the
 /// command's own source answers. A packaged app's, which that menu may leave out, waits for its
 /// own source.

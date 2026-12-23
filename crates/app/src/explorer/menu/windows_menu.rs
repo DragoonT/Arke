@@ -62,9 +62,23 @@ impl ContextMenu {
     /// The row of pinned command `key` as read: from the whole Windows menu once it's in, until
     /// then from the sources read on their own.
     pub(super) fn read_pin(&self, key: &str) -> Option<&MenuEntry> {
-        self.find_read(key).or_else(|| {
-            let rows = self.parts.iter().flat_map(|(_, entries)| entries);
-            find_pinned_as(rows, key, self.pin_verbs.get(key).map(String::as_str))
+        if let Some(row) = self.find_read(key) {
+            return Some(self.submenu_apart(row).unwrap_or(row));
+        }
+        let rows = self.parts.iter().flat_map(|(_, entries)| entries);
+        find_pinned_as(rows, key, self.pin_verbs.get(key).map(String::as_str))
+    }
+
+    /// The submenu that `row`, a plain item in the whole Windows menu, is where its program was
+    /// read on its own. Some extensions make their submenu only for the first that asks: the row
+    /// of an office suite's lost its arrow, and did nothing, once the whole menu was in (#2594).
+    fn submenu_apart(&self, row: &MenuEntry) -> Option<&MenuEntry> {
+        let MenuEntry::Item(MenuItem { pin: Some(key), .. }) = row else {
+            return None;
+        };
+        let mut rows = self.parts.iter().flat_map(|(_, entries)| entries);
+        rows.find(|row| {
+            matches!(row, MenuEntry::Submenu { .. }) && entry_pin(row) == Some(key.as_str())
         })
     }
 
@@ -562,6 +576,7 @@ impl Explorer {
                     without_duplicates(shell_menu.entries, &menu.ours(), pinned)
                         .into_iter()
                         .map(|e| MenuEntry::from_shell_in(e, &[], None))
+                        .map(|row| menu.submenu_apart(&row).cloned().unwrap_or(row))
                         .collect();
                 menu.whole_partial = shell_menu.partial && !has_unread(&entries);
                 if entries.is_empty() {
