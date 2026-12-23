@@ -129,8 +129,8 @@ fn name_min() -> gpui::Pixels {
 
 /// What a list row needs besides the Name column: the margins and padding, the icon and the
 /// columns after Name with their gaps. `skip` is a column counted as empty (the one being sized),
-/// and the original location column counts only when `show_from`.
-fn rows_fixed(show_from: bool, skip: Option<crate::prefs::Col>) -> gpui::Pixels {
+/// and the original location column counts as wide as it is drawn, `None` when it isn't.
+fn rows_fixed(from: Option<Pixels>, skip: Option<crate::prefs::Col>) -> gpui::Pixels {
     use crate::prefs::Col;
     let width = |col: Col, w: gpui::Pixels| if skip == Some(col) { px(0.) } else { w };
     let gap = theme::s_12();
@@ -141,10 +141,21 @@ fn rows_fixed(show_from: bool, skip: Option<crate::prefs::Col>) -> gpui::Pixels 
         + gap * 2.
         + width(Col::Modified, crate::prefs::modified_width())
         + width(Col::Size, crate::prefs::size_width());
-    if show_from {
-        fixed += gap + width(Col::Location, crate::prefs::width(Col::Location));
+    if let Some(from) = from {
+        fixed += gap + width(Col::Location, from);
     }
     fixed
+}
+
+/// How wide the original location column is drawn in a `list` this wide, `None` when Name needs
+/// its room (#1948). A width dragged beyond what the list has is cut to what is left, so the
+/// column and its divider stay where they can be dragged back (#2669); only a list too narrow
+/// for the column at its default width does without it.
+fn from_width(list: Pixels) -> Option<Pixels> {
+    use crate::prefs::Col;
+    let wanted = crate::prefs::width(Col::Location);
+    let room = list - name_min() - rows_fixed(Some(px(0.)), None);
+    (room >= wanted.min(Col::Location.default_width())).then(|| wanted.min(room))
 }
 
 pub(crate) fn bind_keys(cx: &mut App) {
@@ -2027,7 +2038,7 @@ impl RecycleBin {
         self.sync_failure_keys(window, cx);
         // The original location column shows while the list leaves Name its minimum beside it,
         // however wide the window is: a sidebar or a dragged column takes room too (#1948).
-        let wide = self.list_width(window) >= name_min() + rows_fixed(true, None);
+        let from = from_width(self.list_width(window));
         if self.view == ViewMode::Icons {
             self.lay_out_grid(window);
         }
@@ -2037,7 +2048,7 @@ impl RecycleBin {
             let line = row / self.per_line();
             self.scroll.scroll_to_item(line, ScrollStrategy::Center);
         }
-        let body = self.render_body(wide, cx);
+        let body = self.render_body(from, cx);
         let page = div()
             .id("recycle-bin")
             .a11y_list(|| t!("recycle.title").into_owned(), self.row_count())
@@ -2051,7 +2062,7 @@ impl RecycleBin {
             .child(self.render_commands(cx))
             .children(self.render_unreadable())
             .when(!self.items.is_empty(), |d| {
-                d.child(self.render_header(wide, cx))
+                d.child(self.render_header(from, cx))
             })
             .child(body)
             .children(self.render_toasts(cx))
@@ -2078,7 +2089,7 @@ impl RecycleBin {
     }
 
     /// What shows under the header: the rows or tiles, or why there are none.
-    fn render_body(&mut self, wide: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn render_body(&mut self, from: Option<Pixels>, cx: &mut Context<Self>) -> AnyElement {
         if let Some(error) = self.error.clone().filter(|_| self.items.is_empty()) {
             return message(Icon::Trash, error, None);
         }
@@ -2109,7 +2120,7 @@ impl RecycleBin {
                 if tiles {
                     this.render_tiles(range, cx)
                 } else {
-                    this.render_rows(range, wide, cx)
+                    this.render_rows(range, from, cx)
                 }
             }),
         )
@@ -2519,7 +2530,7 @@ impl RecycleBin {
             ))
     }
 
-    fn render_header(&self, wide: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_header(&self, from: Option<Pixels>, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .flex_none()
@@ -2534,13 +2545,8 @@ impl RecycleBin {
             .text_color(theme::text_subtle())
             .child(div().w(theme::icon()).flex_none())
             .child(self.header_cell(t!("col.name"), Column::Name, None, cx))
-            .when(wide, |d| {
-                d.child(self.header_cell(
-                    t!("recycle.col_from"),
-                    Column::From,
-                    Some(crate::prefs::width(crate::prefs::Col::Location)),
-                    cx,
-                ))
+            .when_some(from, |d, width| {
+                d.child(self.header_cell(t!("recycle.col_from"), Column::From, Some(width), cx))
             })
             .child(self.header_cell(
                 t!("recycle.col_deleted"),
@@ -2651,8 +2657,13 @@ impl RecycleBin {
         )
         .look(Look::Subtle)
         .dragging(dragging)
-        .on_start(cx.listener(move |this, e: &MouseDownEvent, _, _| {
-            this.col_drag = Some((col, e.position.x, crate::prefs::width(col)));
+        .on_start(cx.listener(move |this, e: &MouseDownEvent, window, _| {
+            // From the width on screen, which can be less than the one it was given.
+            let drawn = (col == crate::prefs::Col::Location)
+                .then(|| from_width(this.list_width(window)))
+                .flatten();
+            let start = drawn.unwrap_or_else(|| crate::prefs::width(col));
+            this.col_drag = Some((col, e.position.x, start));
         }))
         .on_double_click(cx.listener(move |_, _: &MouseDownEvent, _, cx| {
             crate::prefs::set_width(col, None, cx);
@@ -2665,9 +2676,8 @@ impl RecycleBin {
             {
                 // Name keeps its minimum: the column grows only into the room the others leave.
                 let list = this.list_width(window);
-                let show_from = col == crate::prefs::Col::Location
-                    || list >= name_min() + rows_fixed(true, None);
-                let room = list - name_min() - rows_fixed(show_from, Some(col));
+                // Whole pixels, as widths are kept: rounded up, a column would take more than that.
+                let room = (list - name_min() - rows_fixed(from_width(list), Some(col))).floor();
                 let wanted = start + from - e.position.x;
                 let width = if wanted > start { wanted.min(room.max(start)) } else { wanted };
                 crate::prefs::set_width(col, Some(width), cx);
@@ -2739,7 +2749,7 @@ impl RecycleBin {
     fn render_rows(
         &mut self,
         range: Range<usize>,
-        wide: bool,
+        from: Option<Pixels>,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let full_dates = crate::prefs::full_dates();
@@ -2791,15 +2801,13 @@ impl RecycleBin {
                             .truncate()
                             .child(SharedString::from(item.name.clone())),
                     )
-                    .when(wide, |d| {
+                    .when_some(from, |d, width| {
                         d.child(
                             // A long path loses its middle, as search results' Location does
                             // (#625): the drive stays, and so does the folder it was in (#1218).
-                            crate::explorer::location_box(crate::prefs::width(
-                                crate::prefs::Col::Location,
-                            ))
-                            .text_color(theme::text_muted())
-                            .child(SharedString::from(item.from.display().to_string())),
+                            crate::explorer::location_box(width)
+                                .text_color(theme::text_muted())
+                                .child(SharedString::from(item.from.display().to_string())),
                         )
                     })
                     .child(

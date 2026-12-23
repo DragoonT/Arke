@@ -674,6 +674,81 @@ fn the_bins_columns_can_be_resized(cx: &mut TestAppContext) {
     cx.update(|_, cx| crate::prefs::set_width(Col::Location, None, cx));
 }
 
+/// Dragged as far left as it goes, in a window whose width isn't a whole number of pixels too, the
+/// Original location column stays, and so does its divider; made wide in a big window it is cut to
+/// the room a smaller one has. Both ways it can be dragged narrower again (#2669).
+#[gpui::test]
+fn the_bins_original_location_column_never_drags_itself_away(cx: &mut TestAppContext) {
+    use crate::prefs::Col;
+    use gpui::{Modifiers, MouseButton, point, px};
+    let shell = Arc::new(FakeShell::default());
+    *shell.recycled.lock() = vec![crate::shell::RecycledItem {
+        now: r"C:\$Recycle.Bin\S-1\$R000001".to_owned(),
+        name: "a.txt".to_owned(),
+        from: PathBuf::from(r"C:\o"),
+        deleted: Some(std::time::UNIX_EPOCH + Duration::from_secs(1)),
+        size: 1,
+        is_dir: false,
+    }];
+    let (_page, cx) = open_bin_page(cx, &shell);
+    let settled = |cx: &mut VisualTestContext| {
+        // The list's width is measured while drawing, and the columns follow in the next frame.
+        for _ in 0..3 {
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        }
+    };
+    let drag = |cx: &mut VisualTestContext, column: &'static str, by: f32| {
+        let header = cx.debug_bounds(column).expect("the header is drawn");
+        let (x, y) = (header.left() - crate::theme::s_12() / 2., header.center().y);
+        cx.simulate_mouse_down(point(x, y), MouseButton::Left, Modifiers::none());
+        for part in [0.5, 1.] {
+            let to = point(x + px(by * part), y);
+            cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+        }
+        cx.simulate_mouse_up(point(x + px(by), y), MouseButton::Left, Modifiers::none());
+        settled(cx);
+    };
+    let from = |cx: &mut VisualTestContext| cx.debug_bounds("recycle-header-From");
+
+    for width in [1300., 1300.4, 1300.6, 1300.8] {
+        cx.simulate_resize(gpui::size(px(width), px(900.)));
+        wait_screen(cx, "the Original location header", |cx| {
+            cx.update(|window, _| window.refresh());
+            cx.debug_bounds("recycle-header-From").is_some()
+        });
+        settled(cx);
+        drag(cx, "recycle-header-From", -1500.);
+        assert!(from(cx).is_some(), "{width}: gone after dragging it wide");
+        // The columns after it take only what is left, too.
+        drag(cx, "recycle-header-Deleted", -1500.);
+        assert!(from(cx).is_some(), "{width}: gone after dragging Deleted");
+        cx.update(|_, cx| {
+            for col in [Col::Location, Col::Modified] {
+                crate::prefs::set_width(col, None, cx);
+            }
+        });
+    }
+
+    cx.simulate_resize(gpui::size(px(1800.), px(900.)));
+    settled(cx);
+    drag(cx, "recycle-header-From", -1500.);
+    let wide = from(cx).expect("shown").size.width;
+    cx.simulate_resize(gpui::size(px(1300.), px(900.)));
+    settled(cx);
+    let cut = from(cx).expect("cut to the room, not gone").size.width;
+    assert!(cut < wide, "{cut:?} {wide:?}");
+    let name = cx.debug_bounds("recycle-header-Name").expect("Name");
+    assert!(name.size.width >= px(199.), "{name:?}");
+    drag(cx, "recycle-header-From", 40.);
+    let now = from(cx).expect("shown").size.width;
+    assert!(
+        f32::from(cut - px(40.) - now).abs() < 1.5,
+        "it follows the pointer from where it was: {cut:?} -> {now:?}"
+    );
+    cx.update(|_, cx| crate::prefs::set_width(Col::Location, None, cx));
+}
+
 /// Scrolls the Recycle Bin's list to its end with the wheel.
 fn scroll_bin_to_end(cx: &mut VisualTestContext) {
     let list = cx
