@@ -38,7 +38,7 @@ use crate::theme;
 
 /// The page's own state: the search box and the key being recorded.
 pub(super) struct Page {
-    search: Entity<TextInput>,
+    pub(super) search: Entity<TextInput>,
     _search: Subscription,
     recording: Option<Recording>,
     /// The keyboard's stop on each command's row, by command: the rows are a list the arrow keys

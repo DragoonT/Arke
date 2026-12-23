@@ -214,6 +214,8 @@ pub(crate) struct SettingsPanel {
     preview_input: Entity<TextInput>,
     /// The message the external preview program is sent when the selection changes.
     switch_input: Entity<TextInput>,
+    /// The language the boxes' placeholders are in ([`Self::translate_boxes`]).
+    boxes_language: crate::settings::Language,
     /// Keyboard shortcuts: search and the key being recorded.
     shortcuts: shortcuts::Page,
     backup: Option<backup::BackupNote>,
@@ -848,6 +850,7 @@ impl SettingsPanel {
         subscriptions.push(cx.observe_in(&store, window, |this, _, window, cx| {
             this.sync_accent_input(window, cx);
             this.read_font_weights(cx);
+            this.translate_boxes(cx);
             this.sync_text_boxes(window, cx);
             this.sync_exclude_box(window, cx);
             cx.notify();
@@ -923,6 +926,7 @@ impl SettingsPanel {
             copy_input,
             preview_input,
             switch_input,
+            boxes_language: settings.language,
             shortcuts,
             backup: None,
             dropdown: None,

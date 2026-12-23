@@ -1437,6 +1437,27 @@ fn the_settings_search_is_named(cx: &mut TestAppContext) {
     );
 }
 
+/// Another language chosen in Settings: the boxes already there say what they are for in it, like
+/// the rest of the page.
+#[gpui::test]
+fn the_settings_search_follows_the_language(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    let language = crate::settings::Language::of("ja").expect("Arke speaks it");
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx)
+            .update(cx, |s, cx| s.update(|st| st.language = language, cx));
+    });
+    cx.run_until_parked();
+    let page = tree(cx);
+    let find = t!("settings.find_setting", locale = "ja");
+    assert!(
+        nodes(&page).any(|n| role(n) == "TextInput" && label(n) == find),
+        "the box is named in the new language"
+    );
+}
+
 /// Home's cards are links named like the places they open (#322), and the card under the
 /// keyboard's ring is what a screen reader reads as focused as the arrow keys move it.
 #[gpui::test]
