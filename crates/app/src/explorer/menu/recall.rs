@@ -34,7 +34,7 @@ use std::time::{Duration, Instant};
 
 use rust_i18n::t;
 
-use super::windows_menu::{entry_pin, find_pinned_as, shell_rows_mut};
+use super::windows_menu::{entry_pin, find_pinned_as, no_others, shell_rows_mut};
 use super::{ContextMenu, MenuCommand, MenuEntry, MenuItem, placeholder, text_row};
 use crate::media::MenuIcon;
 use crate::menu_names;
@@ -371,7 +371,7 @@ impl Recall {
             rows.remove(0);
         }
         if rows.is_empty() {
-            rows.push(placeholder(t!("menu.no_more_options")));
+            rows.push(no_others());
         }
         went
     }

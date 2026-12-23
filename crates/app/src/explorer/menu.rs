@@ -1415,12 +1415,14 @@ impl ContextMenu {
         })
     }
 
-    /// Test helper: labels at `level`.
+    /// Test helper: labels at `level`, as drawn.
     #[cfg(test)]
     pub(crate) fn labels_at(&self, level: usize) -> Vec<String> {
         self.level(level)
             .iter()
-            .map(|e| match e {
+            .enumerate()
+            .filter(|(ix, _)| level != 0 || !self.is_idle_line(*ix))
+            .map(|(_, e)| match e {
                 MenuEntry::Item(i) => i.label.to_string(),
                 MenuEntry::Submenu { label, .. } => format!("{label} ›"),
                 MenuEntry::Actions(items) => format!(

@@ -251,7 +251,8 @@ impl ContextMenu {
         }
         let mut rows: Vec<MenuEntry> = Vec::new();
         for (ix, entry) in self.source.iter().enumerate() {
-            if self.drawn_as_pin(ix, entry) || self.hides_item(ix, entry) {
+            // That there are no others is for who opened "More options" (#2538).
+            if self.drawn_as_pin(ix, entry) || self.hides_item(ix, entry) || is_no_others(entry) {
                 continue;
             }
             // No leading line, and no two in a row.
@@ -267,10 +268,18 @@ impl ContextMenu {
         if matches!(rows.last(), Some(MenuEntry::Separator)) {
             rows.pop();
         }
-        if rows.is_empty() && !self.source.is_empty() {
-            rows.push(placeholder(t!("menu.no_more_options")));
-        }
         rows
+    }
+
+    /// Whether entry `ix` of the main menu is the line above the items there while there are none:
+    /// the line below them, or the menu's end, comes right after it, so it isn't drawn.
+    pub(super) fn is_idle_line(&self, ix: usize) -> bool {
+        let is_line = |entry: &MenuEntry| matches!(entry, MenuEntry::Separator);
+        self.expanded
+            && self.inline_len == 0
+            && self.shell_slot == Some(ix + 1)
+            && self.entries.get(ix).is_some_and(is_line)
+            && self.entries.get(ix + 1).is_none_or(is_line)
     }
 
     /// While expanded: makes the block of the items in the main menu follow `source` (they came
@@ -559,7 +568,7 @@ impl Explorer {
                     hint = false;
                 }
                 if entries.is_empty() && !menu.recalled() {
-                    vec![placeholder(t!("menu.no_more_options"))]
+                    vec![no_others()]
                 } else {
                     entries
                 }
@@ -1309,15 +1318,7 @@ impl ContextMenu {
             }
         }
         // Only "No other options" there: the commands take its place.
-        let nothing_else = match children.as_slice() {
-            [MenuEntry::Item(only)] => {
-                !recalled
-                    && !only.enabled
-                    && !only.danger
-                    && only.command == MenuCommand::MoreOptions
-            }
-            _ => false,
-        };
+        let nothing_else = !recalled && matches!(children.as_slice(), [only] if is_no_others(only));
         if nothing_else && !added.is_empty() {
             *children = added;
         } else if !added.is_empty() {
@@ -1333,6 +1334,18 @@ impl ContextMenu {
         }
         self.remember_items();
     }
+}
+
+/// The row under "More options" when the other programs add nothing, so that it isn't an empty box.
+pub(super) fn no_others() -> MenuEntry {
+    placeholder(t!("menu.no_more_options"))
+}
+
+fn is_no_others(entry: &MenuEntry) -> bool {
+    matches!(entry, MenuEntry::Item(item)
+        if !item.enabled
+            && item.command == MenuCommand::MoreOptions
+            && *item.label == *t!("menu.no_more_options"))
 }
 
 /// Whether `row` of the Windows menu is a classic row (not a packaged command) that can be run.
