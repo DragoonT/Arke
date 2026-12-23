@@ -1238,9 +1238,10 @@ fn files_listed_first(data: &IDataObject) -> bool {
     }
 }
 
-/// The files `data` lists on disk (`CF_HDROP`), from a source that makes them once asked
-/// ([`makes_files_later`]): the call lasts as long as the making (a download).
-fn listed_files(data: &IDataObject) -> windows::core::Result<Vec<PathBuf>> {
+/// The files `data` lists on disk (`CF_HDROP`), from a source that makes them once asked: the call
+/// lasts as long as the making (a download after the drop, [`makes_files_later`]; an archive
+/// manager extracting them during it).
+pub fn listed_files(data: &IDataObject) -> windows::core::Result<Vec<PathBuf>> {
     let ask = query(CF_HDROP.0, -1, TYMED_HGLOBAL);
     // SAFETY: `ask` lives for the call; the medium is released below.
     let mut medium = unsafe { data.GetData(&raw const ask) }?;

@@ -1455,10 +1455,7 @@ fn a_pinned_page_comes_back_as_the_page(cx: &mut TestAppContext) {
     let shown = start(cx, StartLocation::HomePage, vec![pinned(&home)], None);
     assert_eq!(
         shown,
-        [
-            (true, false, None, home.clone()),
-            (false, true, None, home.clone())
-        ]
+        [(true, false, None, home.clone()), (false, true, None, home)]
     );
 }
 

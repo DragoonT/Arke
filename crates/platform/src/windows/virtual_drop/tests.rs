@@ -310,6 +310,13 @@ impl FakeSource {
         source
     }
 
+    /// Answers only the thread this is called on, saying any may call it.
+    #[must_use]
+    pub fn bound_here(mut self) -> Self {
+        self.bound = Some(std::thread::current().id());
+        self
+    }
+
     /// Like a browser handing over what a web page drags out (a mail's attachment): `file` is
     /// listed on disk (`CF_HDROP`) only once the drop is told it finishes later, when the browser
     /// downloads it, and the list of formats names it first. The items are the link's shortcut,

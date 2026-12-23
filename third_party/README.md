@@ -364,6 +364,15 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   from File Explorer was a plain left drop; Arke now opens its copy/move menu on the drop, as
   File Explorer does (#667). The drop's own key state no longer has the button (it was released),
   so the drop goes by what the drag reported while it moved.
+- `src/drop_effect.rs` (`set_drop_may_wait`), `src/virtual_drop.rs` (`before_drop_returns`),
+  `src/window.rs` `Drop` and `src/platform.rs` (`handle_message`): a source that only makes the
+  files it listed as the drop asks for them (an archive manager extracts them then) no longer
+  stops every window until it is done (#2596). Where the app said on the last move that a drop can
+  wait, and the files aren't there yet, `Drop` doesn't ask for them itself: the app takes the data
+  object with `take_dropped_data_object`, asks on another thread, and waits in what it gave
+  `before_drop_returns`, which `Drop` runs after the app handled it and before it returns to the
+  source. `handle_message` does with a message what the platform's own loop does, for that wait:
+  `DispatchMessageW` alone loses key presses.
 - `src/window.rs` `listed_paths`: a source that answers `QueryGetData` for `CF_HDROP` but refuses
   `GetData` with `DV_E_FORMATETC` while the drag passes over (WeChat hands it over only on the drop)
   is logged at debug level, not as an error (#482).

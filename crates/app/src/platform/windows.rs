@@ -10,6 +10,7 @@ pub(crate) mod exe_follow;
 pub(crate) mod folder_com;
 pub(crate) mod folder_continue;
 pub(crate) mod folder_handler;
+pub(crate) mod late_drop;
 pub(crate) mod machine_class;
 pub(crate) mod overlay_host;
 pub(crate) mod pipe;
@@ -481,12 +482,16 @@ pub(crate) fn drop_for_shell(
 /// The virtual files of the drop being handled, read from its source now; `None` when the drop
 /// carries no data to read (nothing to do). UI thread, while the drop is handled.
 pub(crate) fn take_virtual_drop() -> Option<Result<virtual_drop::VirtualDrop, ShellError>> {
+    take_dropped_data().map(|data| virtual_drop::VirtualDrop::take(&data).map_err(ShellError::from))
+}
+
+/// The data object of the drop being handled, once, when the drop has one to read.
+fn take_dropped_data() -> Option<windows::Win32::System::Com::IDataObject> {
     #[cfg(test)]
     if let Some(data) = INJECTED_DROP.with(|d| d.borrow_mut().take()) {
-        return Some(virtual_drop::VirtualDrop::take(&data).map_err(ShellError::from));
+        return Some(data);
     }
     gpui_windows::take_dropped_data_object()
-        .map(|data| virtual_drop::VirtualDrop::take(&data).map_err(ShellError::from))
 }
 
 #[cfg(test)]

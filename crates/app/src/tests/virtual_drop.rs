@@ -109,6 +109,53 @@ fn virtual_files_dropped_on_a_folder_land_there(cx: &mut TestAppContext) {
     view.update(cx, |v, _| assert_eq!(v.error, None));
 }
 
+/// Files an archive manager only extracts as they are dropped (#2596): it is asked for them on
+/// another thread, they are held before the drop returns, and they land in the folder they were
+/// dropped on. One that doesn't answer other threads is asked on this one.
+#[gpui::test]
+fn files_made_on_the_drop_are_asked_for_aside(cx: &mut TestAppContext) {
+    let _com = crate::platform::windows::virtual_drop::ComThread::init();
+    let (base, _guard) = crate::platform::windows::virtual_drop::tests::scratch("late");
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\a", vec![]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\a");
+    wait_until(cx, &view, "load", loaded(r"C:\a"));
+    cx.run_until_parked();
+
+    for (count, bound) in [(1, false), (2, true)] {
+        let made = base.join(format!("made-{count}.txt"));
+        std::fs::write(&made, b"hello").unwrap();
+        let source = FakeSource::denying(made);
+        let source = if bound { source.bound_here() } else { source };
+        inject(source.data());
+        let (bounds, row) = view.update(cx, |v, _| (v.list_bounds_for_test(), v.row_height()));
+        let at = point(bounds.left() + px(200.), bounds.top() + row * 6.);
+        cx.simulate_event(FileDropEvent::Entered {
+            position: at,
+            paths: ExternalPaths(vec![base.join("not there yet")].into()),
+        });
+        cx.simulate_event(FileDropEvent::Submit { position: at });
+        wait_until(cx, &view, "drop done", |v| {
+            v.running.count() == 0 && shell.ops().len() == count
+        });
+        let ops = shell.ops();
+        let Some(FileOp::Move { sources, dest }) = ops.last() else {
+            panic!("a move expected: {ops:?}");
+        };
+        assert_eq!(dest, Path::new(r"C:\a"));
+        let [held] = sources.as_slice() else {
+            panic!("one file expected: {sources:?}");
+        };
+        assert!(held.ends_with(format!("made-{count}.txt")), "{held:?}");
+        assert!(
+            held.starts_with(std::env::temp_dir().join("Arke drops")),
+            "{held:?}"
+        );
+        view.update(cx, |v, _| assert_eq!(v.error, None));
+    }
+}
+
 /// Virtual files dropped on a folder's row (out of a zip folder onto a folder beside it) land
 /// in that folder, as files on disk do, not in the folder shown.
 #[gpui::test]

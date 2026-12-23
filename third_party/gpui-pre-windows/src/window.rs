@@ -1786,7 +1786,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
         pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
-        let _busy = crate::ui_activity::event(&crate::ui_activity::DROP);
+        let busy = crate::ui_activity::event(&crate::ui_activity::DROP);
         let idata_obj = pdataobj.ok()?;
         let mut cursor_position = POINT { x: pt.x, y: pt.y };
         // Arke: what the source allows, for the app to keep to (`drop_effect.rs`).
@@ -1815,7 +1815,12 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
         // when asked after the button is released, and deletes that folder once the drop
         // returns. When the list changed, the drag is entered again with it, so the drop sees
         // the real files (and can take them before this returns).
-        if let Some(paths) = unsafe { dropped_paths(idata_obj) }
+        // Arke: unless they aren't there yet and the drop can wait for them, asking in the
+        // background (`drop_effect.rs`, #2596).
+        let waits = crate::drop_effect::drop_may_wait()
+            && self.1.borrow().iter().any(|path| !path.exists());
+        if !waits
+            && let Some(paths) = unsafe { dropped_paths(idata_obj) }
             && *self.1.borrow() != paths
         {
             *self.1.borrow_mut() = paths.clone();
@@ -1832,15 +1837,22 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
         let input = PlatformInput::FileDrop(FileDropEvent::Submit { position });
         crate::drop_effect::dropping(allowed, || {
             let paths = self.1.borrow().clone();
-            if crate::virtual_drop::is_virtual_drop(&paths)
+            if waits
+                || crate::virtual_drop::is_virtual_drop(&paths)
                 || crate::virtual_drop::is_shell_drop(&paths)
             {
-                // Virtual files, or a drop for the shell: the drop handler takes the data object.
+                // Virtual files, files to wait for, or a drop for the shell: the drop handler
+                // takes the data object.
                 crate::virtual_drop::offered_while(idata_obj, || self.handle_drag_drop(input));
             } else {
                 self.handle_drag_drop(input);
             }
         });
+        // Arke: messages are handled during the wait, each marked as busy on its own.
+        drop(busy);
+        if let Some(wait) = crate::virtual_drop::take_wait() {
+            wait();
+        }
 
         Ok(())
     }

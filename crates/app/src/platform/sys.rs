@@ -263,6 +263,13 @@ pub(crate) use super::windows::{
 pub(crate) use super::port::sys::{drop_allows, show_drop_effect};
 #[cfg(windows)]
 pub(crate) use super::windows::{drop_allows, show_drop_effect};
+// Drags from other programs: whether a drop where the cursor is can start before the files are
+// there (while a drag move is handled), and asking for them in the background as it is dropped
+// (`None`: they are there, or this drop can't wait)
+#[cfg(not(windows))]
+pub(crate) use super::port::sys::{files_after_drop, let_drop_wait};
+#[cfg(windows)]
+pub(crate) use super::windows::late_drop::{files_after_drop, let_drop_wait};
 // Drags from other programs: whether the one under way is made with the right button, whose drop
 // asks what to do (false with no such drag)
 #[cfg(not(windows))]
