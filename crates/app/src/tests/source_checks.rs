@@ -1883,8 +1883,8 @@ const NOT_DRAWN: &[(&str, &str)] = &[
         "folder sizes; results reach the lists through their own events",
     ),
     (
-        "explorer/view.rs BackdropHeld",
-        "whether the background image is held in memory; the image is drawn from the theme, \
+        "explorer/backdrop.rs BackdropHeld",
+        "which background image is held in memory; what is set to be drawn comes from the theme, \
          not from this",
     ),
     (
@@ -2774,6 +2774,12 @@ const WINDOW_REFRESHES: &[(&str, usize, &str)] = &[
         "workspace/pindrop.rs",
         1,
         "the pin zone's folder check during a drag (PinDrop, listed in NOT_DRAWN)",
+    ),
+    (
+        "explorer/backdrop.rs",
+        1,
+        "the background image is made anew for a larger screen: every window drew the one that \
+         goes",
     ),
     (
         "fresh_redraw.rs",
