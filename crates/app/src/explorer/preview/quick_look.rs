@@ -862,7 +862,8 @@ impl PreviewPane {
                         return;
                     }
                     let line = crate::theme::scaled_px(20.);
-                    let delta = e.delta.pixel_delta(line);
+                    // Set to a screen at a time, a notch is one all the same (three lines here).
+                    let delta = e.delta.pixel_delta_by_page(line, line * 3.);
                     let scale = window.scale_factor();
                     let used = this.update(cx, |this, cx| {
                         if !this.props.look_open {
@@ -1211,7 +1212,8 @@ impl PreviewPane {
             // make one zoom step.
             .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
                 let line = crate::theme::scaled_px(20.);
-                let notches = wheel_notches(e.delta.pixel_delta(line).y, line);
+                let delta = e.delta.pixel_delta_by_page(line, line * 3.);
+                let notches = wheel_notches(delta.y, line);
                 this.wheel_zoom(e.position, notches, window.scale_factor(), cx);
                 cx.stop_propagation();
             }));

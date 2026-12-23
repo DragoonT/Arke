@@ -1275,6 +1275,10 @@ With them, tests read what a screen reader is given through `Window::debug_a11y_
   `dispatch_touch_event`): a touch is offered as a `TouchDragEvent` a second time, when it first
   moves past the slop and before it becomes a pan. Upstream offers it only when the finger goes
   down, before it is known which way it moves; a list takes the way it doesn't scroll (#2409).
+- `src/interactive.rs` `ScrollDelta::pixel_delta_by_page` (used by `src/elements/div.rs` and
+  `src/elements/list.rs`): a mouse wheel set in Windows to scroll one screen at a time sends
+  `u32::MAX` lines a notch, which upstream takes as that many lines, so a notch jumped to the end.
+  It is a page of what is scrolled, less a line (#2660). Worth offering upstream.
 - `src/window.rs` `Window::is_touch_scroll`: whether the scroll being dispatched is a finger's on a
   touch screen. Its events look like a precision touchpad's, whose sideways swipe goes back or
   forward in Arke (#2409).
