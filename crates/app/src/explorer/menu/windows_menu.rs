@@ -432,6 +432,7 @@ impl ContextMenu {
                 // Just pinned, it has the icon it had as an item.
                 let icon = crate::menu_pin_looks::icon(key).or_else(|| crate::menu_rows::icon(key));
                 MenuItem {
+                    access: crate::menu_pin_looks::access(key, &label),
                     icon: icon.map(MenuIcon::new),
                     ..text_row(label.into(), None, MenuCommand::MoreOptions, false)
                 }
@@ -1569,12 +1570,14 @@ pub(crate) fn pin_key(path: &[&str]) -> String {
 
 /// Remembers how pinned row `key` looked, for drawing it ahead next time (`menu_pin_looks`).
 fn remember_pin(key: &str, entry: &MenuEntry) {
-    let (icon, submenu) = match entry {
-        MenuEntry::Item(item) => (item.icon.as_ref().map(MenuIcon::original), false),
-        MenuEntry::Submenu { icon, .. } => (icon.as_ref().map(MenuIcon::original), true),
+    let (icon, access, submenu) = match entry {
+        MenuEntry::Item(MenuItem { icon, access, .. }) => (icon, access, false),
+        MenuEntry::Submenu { icon, access, .. } => (icon, access, true),
         MenuEntry::Actions(_) | MenuEntry::Separator => return,
     };
+    let icon = icon.as_ref().map(MenuIcon::original);
     crate::menu_pin_looks::remember(key, icon, submenu);
+    crate::menu_pin_looks::remember_access(key, *access);
 }
 
 /// Whether pinned row `key` was last seen as a whole submenu: drawn ahead as one
@@ -1589,18 +1592,19 @@ fn pin_label_of(key: &str) -> &str {
 }
 
 /// The row of a pinned command known to show, before its source answers: its label from the
-/// pin key (left out when the key shortened a quoted part), its icon as last seen. A pinned
-/// submenu shows "Loading…" inside until it is in.
+/// pin key (left out when the key shortened a quoted part), its icon and access key as last seen,
+/// so that it reads the same once the source answered. A pinned submenu shows "Loading…" inside until it is in.
 fn coming_row(key: &str, ix: usize) -> Option<MenuEntry> {
     let label = pin_label_of(key);
     if label.is_empty() || label.contains('…') {
         return None;
     }
     let icon = crate::menu_pin_looks::icon(key).map(MenuIcon::new);
+    let access = crate::menu_pin_looks::access(key, label);
     if pin_is_submenu(key) {
         return Some(MenuEntry::Submenu {
             label: label.to_string().into(),
-            access: None,
+            access,
             enabled: true,
             icon,
             glyph: None,
@@ -1613,7 +1617,7 @@ fn coming_row(key: &str, ix: usize) -> Option<MenuEntry> {
     }
     Some(MenuEntry::Item(MenuItem {
         label: label.to_string().into(),
-        access: None,
+        access,
         shortcut: None,
         command: MenuCommand::PinPending(ix),
         enabled: true,

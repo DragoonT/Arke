@@ -1283,6 +1283,19 @@ impl ContextMenu {
         }
     }
 
+    /// Test helper: the access key of the row named `label` in the main menu.
+    #[cfg(test)]
+    pub(crate) fn access_of(&self, label: &str) -> Option<char> {
+        let access = self.entries.iter().find_map(|entry| match entry {
+            MenuEntry::Item(i) if &*i.label == label => i.access,
+            MenuEntry::Submenu {
+                label: l, access, ..
+            } if &**l == label => *access,
+            _ => None,
+        });
+        access.map(|access| access.key)
+    }
+
     /// Test helper: the pin key of row `ix` of `level`, an item's or a whole submenu's (the row
     /// has a pin button).
     #[cfg(test)]

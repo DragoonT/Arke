@@ -586,10 +586,7 @@ fn from_text(text: &[u8]) -> Option<Vec<(String, Layout)>> {
         })
         .collect::<Option<Vec<_>>>()?;
     let row = |row: SavedRow| Row {
-        access: row.access.filter(|access| {
-            let in_text = |at: usize| at < row.text.len() && row.text.is_char_boundary(at);
-            access.at.is_none_or(in_text)
-        }),
+        access: row.access.filter(|access| access.fits(&row.text)),
         icon: row.icon.and_then(|ix| icons.get(ix).cloned()),
         text: row.text,
         submenu: row.submenu,
