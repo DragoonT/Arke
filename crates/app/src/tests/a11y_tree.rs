@@ -1875,6 +1875,76 @@ fn every_settings_page_is_text_a_reader_reaches(cx: &mut TestAppContext) {
     assert!(!label(path).is_empty());
 }
 
+/// What the cards of About and updates hold is text a reader reaches as well: each setting of the
+/// updates as one with the line under it, the lines about the report, and the report (#2190).
+#[gpui::test]
+fn the_about_cards_are_text_a_reader_reaches(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(6000.)));
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    settings_category(cx, &t!("settings.about"));
+    let report = "- Arke: 1\n- a line of the log";
+    cx.update(|_, cx| Workspace::set_report_text_for_test(report.to_owned(), cx));
+    expand_card(cx, &t!("update.title"));
+    expand_card(cx, &t!("report.title"));
+    let t = tree(cx);
+    let texts = texts(&t);
+    for (title, desc) in [
+        ("update.channel", "update.channel_desc"),
+        ("report.title", "report.desc"),
+    ] {
+        let whole = format!("{}\n{}", t!(title), t!(desc));
+        assert!(texts.contains(&&*whole), "{whole:?} isn't in {texts:?}");
+    }
+    let auto = t!("update.auto");
+    assert!(texts.iter().any(|x| x.lines().next() == Some(&*auto)));
+    assert!(texts.contains(&&*t!("report.what")), "{texts:?}");
+    assert!(texts.contains(&report), "{texts:?}");
+}
+
+/// The switches of the View options flyout and the key beside one are text a reader reaches, like
+/// a settings row's (#2507).
+#[gpui::test]
+fn the_view_options_are_text_a_reader_reaches(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    click_drawn(cx, "view-options");
+    let t = tree(cx);
+    let texts = texts(&t);
+    let switches: Vec<&str> = nodes(&t)
+        .filter(|n| role(n) == "Switch")
+        .map(label)
+        .collect();
+    assert!(!switches.is_empty(), "the flyout is open");
+    for switch in switches {
+        assert!(
+            texts.iter().any(|x| x.lines().next() == Some(switch)),
+            "{switch} isn't in {texts:?}"
+        );
+    }
+    let key = cx
+        .update(|_, cx| crate::commands::key_now("toggle_hidden", cx))
+        .expect("it has a key");
+    assert!(texts.contains(&key.as_str()), "{key} isn't in {texts:?}");
+}
+
+/// The keys under the search panel's scopes, and what the chosen one does, are text a reader
+/// reaches (#2507).
+#[gpui::test]
+fn the_search_panel_is_text_a_reader_reaches(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    cx.dispatch_action(FocusFilter);
+    cx.simulate_keystrokes("alt-down");
+    let t = tree(cx);
+    let texts = texts(&t);
+    for id in ["focus_filter", "focus_search", "focus_computer_search"] {
+        let key = cx
+            .update(|_, cx| crate::commands::key_now(id, cx))
+            .expect("it has a key");
+        assert!(texts.contains(&key.as_str()), "{key} isn't in {texts:?}");
+    }
+    assert!(texts.contains(&&*t!("scope.here_hint")), "{texts:?}");
+}
+
 /// From the pane row, the keyboard goes to `name` (Right from the first button).
 fn row_to(cx: &mut VisualTestContext, name: &str) {
     for _ in 0..3 {
