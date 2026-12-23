@@ -104,6 +104,11 @@ pub struct FtpOptions {
     pub mdtm: Option<&'static str>,
     /// How it misbehaves, if it does.
     pub hostile: Option<Hostile>,
+    /// A listing asked for by path answers with the folder itself (#2467); one without a path
+    /// lists the folder the client is in.
+    pub list_self: bool,
+    /// FEAT offers MFMT, which dates the file.
+    pub mfmt: bool,
 }
 
 /// A running server.
@@ -160,6 +165,8 @@ struct Conn<'a> {
     user: Option<String>,
     signed_in: bool,
     rename_from: Option<PathBuf>,
+    /// The folder CWD went to, as the client named it.
+    cwd: String,
 }
 
 fn connection(
@@ -177,6 +184,7 @@ fn connection(
         user: None,
         signed_in: false,
         rename_from: None,
+        cwd: String::new(),
     };
     match options.hostile {
         Some(Hostile::HugeReply) => {
@@ -435,6 +443,9 @@ impl Conn<'_> {
                 if self.options.mdtm.is_some() {
                     text.push_str(" MDTM\r\n");
                 }
+                if self.options.mfmt {
+                    text.push_str(" MFMT\r\n");
+                }
                 text.push_str(" SIZE\r\n211 End");
                 self.say(&text)?;
             }
@@ -445,7 +456,10 @@ impl Conn<'_> {
             "TYPE" => self.say("200 Switching mode")?,
             "NOOP" => self.say("200 NOOP ok")?,
             "PWD" => self.say("257 \"/\" is the current directory")?,
-            "CWD" if path.is_dir() => self.say("250 Directory changed")?,
+            "CWD" if path.is_dir() => {
+                self.cwd = name;
+                self.say("250 Directory changed")?;
+            }
             "CWD" => self.say("550 Failed to change directory.")?,
             "EPSV" if self.options.no_epsv => self.say("500 Unknown command.")?,
             "EPSV" => {
@@ -479,11 +493,26 @@ impl Conn<'_> {
             "MLSD" if self.options.format != ListFormat::Mlsd => {
                 self.say("500 Unknown command.")?;
             }
-            "LIST" | "MLSD" if path.is_dir() => {
-                let body = self.listing(&path, name.trim_matches('/').is_empty());
+            "LIST" | "MLSD" if !name.is_empty() && self.options.list_self && path.is_dir() => {
+                let own = name.rsplit('/').next().unwrap_or_default().to_owned();
+                let body = self.line(&own, 'd', 0);
                 self.send_data(&body)?;
             }
-            "LIST" | "MLSD" => self.say("550 Failed to open directory.")?,
+            "LIST" | "MLSD" => {
+                let name = if name.is_empty() {
+                    self.cwd.as_str()
+                } else {
+                    name
+                };
+                let (dir, is_root) = (self.local(name), name.trim_matches('/').is_empty());
+                if dir.is_dir() {
+                    let body = self.listing(&dir, is_root);
+                    self.send_data(&body)?;
+                } else {
+                    self.say("550 Failed to open directory.")?;
+                }
+            }
+            "MFMT" if self.options.mfmt => self.mfmt(name)?,
             "RETR" => match std::fs::read(&path) {
                 Ok(bytes) if path.is_file() => self.send_data(&bytes)?,
                 _ => {
@@ -537,6 +566,19 @@ impl Conn<'_> {
             _ => self.say("502 Command not implemented.")?,
         }
         Ok(())
+    }
+
+    /// Answers `MFMT <YYYYMMDDHHMMSS> <path>`.
+    fn mfmt(&mut self, arg: &str) -> std::io::Result<()> {
+        let dated = arg.split_once(' ').and_then(|(stamp, name)| {
+            let civil = jiff::civil::DateTime::strptime("%Y%m%d%H%M%S", stamp).ok()?;
+            let at = civil.to_zoned(jiff::tz::TimeZone::UTC).ok()?.timestamp();
+            arke_core::fs::set_modified(&self.local(name), at.into()).ok()
+        });
+        match dated {
+            Some(()) => self.say(&format!("213 Modify={arg}")),
+            None => self.say("550 Could not set the time."),
+        }
     }
 
     /// Answers MLST.
