@@ -188,7 +188,8 @@ pub(crate) use view::cells::date_cell;
 pub(crate) use view::cells::location_box;
 pub(crate) use view::cells::shown_file_name;
 pub(crate) use view::cells::{
-    entry_icon, entry_visual, file_icon, kind_icon, known_folder_icon, path_icon, typed_icon,
+    arke_icon, entry_icon, entry_visual, file_icon, kind_icon, known_folder_icon, path_icon,
+    system_icon, typed_icon,
 };
 #[cfg(test)]
 pub(crate) use view::decor::drawn;
@@ -1241,7 +1242,7 @@ pub(crate) struct Explorer {
     /// The notice toast ("Copied 3 items"), what it offers and its timer (`view/toasts.rs`
     /// draws it).
     pub(crate) notice: view::toasts::Notice,
-    /// The item the mouse rests on, for the status row.
+    /// The item the mouse rests on, and the tip on it.
     hover_info: hover_info::HoverInfo,
     /// The sidebar's places, shared: the sidebar, the rail and Home take them on every frame,
     /// before drawing needs `cx` to itself, and a copy of the list would be made each time.

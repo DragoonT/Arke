@@ -313,6 +313,9 @@ const STAYS_LOCAL: &[&str] = &[
     // Named like a control, but only lays out a version's highlight cards in What's new (one
     // large, the others under it); `highlight_view` draws each card.
     "workspace/whats_new_page.rs cards",
+    // Two picture choices of one radio group on the welcome page, over its colored lights: the
+    // group is the settings' `radio_group_with`, the tiles have the lights' own fills.
+    "workspace/welcome/page.rs cards",
     // Shorthands for `view::buttons::ghost_button_inked`, which draws an IconButton.
     "explorer/view/buttons.rs ghost_button",
     "explorer/view/buttons.rs ghost_button_turned",
@@ -403,6 +406,7 @@ const STAYS_LOCAL: &[&str] = &[
     "workspace/tabstrip.rs strip_scroll_button",
     // The bubble every tooltip draws in: a tooltip, not a control.
     "workspace/tooltips.rs tooltip_card",
+    "explorer/hover_info.rs card",
 ];
 /// What drawing through a component looks like in a function's body.
 const COMPONENTS: &[&str] = &[

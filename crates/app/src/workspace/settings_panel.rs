@@ -75,9 +75,7 @@ pub(in crate::workspace) use rows::{
     row_icon, row_text, set, text_button, text_column,
 };
 pub(in crate::workspace) use startup::{AUTOSTART_TITLE, START_MENU_TITLE};
-pub(in crate::workspace) use tiles::{
-    Held, OnPick, TileLook, radio_group_with, theme_tiles, tile_with,
-};
+pub(in crate::workspace) use tiles::{Held, OnPick, TileLook, radio_group_with};
 
 actions!(
     workspace,
