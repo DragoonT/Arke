@@ -858,9 +858,14 @@ impl Session {
 
     /// The items of a folder, named in text and fit to be one item of it.
     fn list_items(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<Vec<(String, Item)>> {
+        // Into the folder first, then a listing of where we are: some servers answer
+        // `LIST <path>` with the folder itself instead of what is in it (#2467). Where this
+        // leaves the connection doesn't matter, as every other command names a whole path.
         let arg = self.wire(path)?;
+        let reply = self.command(cancel, "CWD", &arg)?;
+        check(reply, &[250, 200], Unknown::NotFound)?;
         let verb = if self.features.mlst { "MLSD" } else { "LIST" };
-        let bytes = self.collect(cancel, verb, &arg)?;
+        let bytes = self.collect(cancel, verb, b"")?;
         let now = SystemTime::now();
         let mut items = Vec::new();
         for line in listing::lines(&bytes) {
@@ -1576,6 +1581,28 @@ mod tests {
             );
             assert!(entries.iter().all(|e| e.modified.is_some()), "{format:?}");
             assert!(fx.list("/missing").is_err(), "{format:?}");
+        }
+    }
+
+    /// A server that answers `LIST <path>` with the folder itself (#2467): the folder is gone
+    /// into first, so what is in it is listed, also below it and with names that need care.
+    #[test]
+    fn a_server_that_lists_a_path_as_itself_shows_the_folders_contents() {
+        for format in FORMATS {
+            let fx = fixture(
+                FtpOptions {
+                    list_self: true,
+                    ..options(format)
+                },
+                quick(),
+            );
+            let inner = fx.root.join("my docs").join("報告");
+            std::fs::create_dir_all(&inner).unwrap();
+            std::fs::write(inner.join("a.txt"), b"a").unwrap();
+            assert_eq!(fx.names("/my docs"), ["報告"], "{format:?}");
+            assert_eq!(fx.names("/my docs/報告"), ["a.txt"], "{format:?}");
+            assert_eq!(fx.names("/"), ["my docs"], "{format:?}");
+            assert!(matches!(fx.list("/missing"), Err(RemoteError::NotFound)));
         }
     }
 
