@@ -416,6 +416,8 @@ pub(crate) struct RenameAgain {
     selected: Vec<Arc<str>>,
     /// It is a search hit: the names are the hits' ([`Explorer::rename_rows`]).
     in_search: bool,
+    /// See [`Renaming::level`].
+    level: Option<PathBuf>,
 }
 
 impl Explorer {
@@ -450,6 +452,7 @@ impl Explorer {
                 batch,
                 selected,
                 in_search: self.search.mode,
+                level: renaming.level.clone(),
             })),
             select,
             ..OpFollowUp::default()
@@ -492,6 +495,9 @@ fn name_can_be_retyped(error: &ShellError) -> bool {
 /// Item being renamed in place in the list.
 pub(crate) struct Renaming {
     pub(crate) name: Arc<str>,
+    /// The folder it is in when it is in a column before the column view's current one (#2593),
+    /// not in the list.
+    pub(crate) level: Option<PathBuf>,
     pub(crate) input: Entity<TextInput>,
     /// Multi-item rename: all selected items in display order, including the one being edited.
     /// Empty for a single item.
@@ -2111,6 +2117,9 @@ impl Explorer {
                 .map(|(path, hit)| (path, Arc::clone(&hit.entry.name)))
                 .collect();
         }
+        if let Some((model, picked)) = self.level_pick() {
+            return vec![(model.path.join(&*picked.name), Arc::clone(&picked.name))];
+        }
         let (Some(model), Some(view)) = (self.model.as_ref(), self.view()) else {
             return Vec::new();
         };
@@ -2147,7 +2156,7 @@ impl Explorer {
         let parent = if self.search.mode {
             targets[0].0.parent().map(PathBuf::from)
         } else {
-            self.current_path().map(PathBuf::from)
+            self.targets_dir().map(PathBuf::from)
         }
         .unwrap_or_default();
         let names: HashSet<Arc<str>> = targets
@@ -2702,7 +2711,9 @@ impl Explorer {
             return;
         }
         let (paths, names): (Vec<_>, Vec<_>) = targets.into_iter().unzip();
-        let reselect = (!self.search.mode).then(|| {
+        // What a level's column loses leaves nothing to select in the folder shown.
+        let here = !self.search.mode && self.level_pick().is_none();
+        let reselect = here.then(|| {
             let ix = self.place_once_gone(&names);
             (names, ix)
         });
@@ -2843,6 +2854,13 @@ impl Explorer {
             }
             return;
         }
+        let picked = self
+            .level_pick()
+            .map(|(model, picked)| (model.path.clone(), Arc::clone(&picked.name)));
+        if let Some((dir, name)) = picked {
+            self.start_rename_as(name, false, Some(dir), window, cx);
+            return;
+        }
         let name = self
             .cursor
             .and_then(|ix| self.view()?.get(ix).map(|e| Arc::clone(&e.name)));
@@ -2890,24 +2908,26 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.start_rename_as(name, false, window, cx);
+        self.start_rename_as(name, false, None, window, cx);
     }
 
     /// `fresh`: a file just made by "New file…": the whole name is selected, extension and all.
+    /// `level`: see [`Renaming::level`].
     fn start_rename_as(
         &mut self,
         name: Arc<str>,
         fresh: bool,
+        level: Option<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(entry) = self
-            .rename_rows()
+            .rename_rows(level.as_deref())
             .and_then(|v| v.iter().find(|e| e.name == name).cloned())
         else {
             return;
         };
-        if let Some(root) = self.rename_root() {
+        if let Some(root) = self.rename_root(level.as_deref()) {
             let path = root.join(&*name);
             // The top of a drive has no name to change.
             let Some(folder) = path.parent() else {
@@ -2970,7 +2990,10 @@ impl Explorer {
                 }),
             ];
         // Make this row the only selection and scroll it into view.
-        if let Some(view) = self.rename_rows()
+        if let Some(dir) = &level {
+            self.pick_in_level(dir.clone(), Arc::clone(&name));
+            self.reveal_in_level(dir, &name);
+        } else if let Some(view) = self.rename_rows(None)
             && let Some(ix) = view.iter().position(|e| e.name == name)
         {
             if self.search.mode {
@@ -2988,6 +3011,7 @@ impl Explorer {
         }
         self.renaming = Some(Renaming {
             name,
+            level,
             input,
             batch: Vec::new(),
             problem: None,
@@ -2999,6 +3023,12 @@ impl Explorer {
         self.error = None;
         window.focus(&focus, cx);
         cx.notify();
+    }
+
+    /// The rename in the list itself: none for an item of a level's column, whose name one in the
+    /// list may have too.
+    pub(super) fn list_renaming(&self) -> Option<&Renaming> {
+        self.renaming.as_ref().filter(|r| r.level.is_none())
     }
 
     /// How the rename box wraps in the view shown: under an icon, the whole name on as many lines
@@ -3085,21 +3115,26 @@ impl Explorer {
         let Some(renaming) = self.renaming.as_ref() else {
             return;
         };
-        let name = Arc::clone(&renaming.name);
+        let (name, level) = (Arc::clone(&renaming.name), renaming.level.clone());
         let next = if renaming.batch.len() > 1 {
             None
         } else {
-            self.neighbor_in_view(&name, forward)
+            self.neighbor_in_view(&name, level.as_deref(), forward)
         };
         let committed = self.leave_rename(next.is_some(), window, cx);
         if committed && let Some(next) = next {
-            self.start_rename(next, window, cx);
+            self.start_rename_as(next, false, level, window, cx);
         }
     }
 
-    /// The name of the item next to `name` in the list shown.
-    fn neighbor_in_view(&mut self, name: &str, forward: bool) -> Option<Arc<str>> {
-        let view = self.rename_rows()?;
+    /// The name of the item next to `name` in the list it is in ([`Self::rename_rows`]).
+    fn neighbor_in_view(
+        &mut self,
+        name: &str,
+        level: Option<&Path>,
+        forward: bool,
+    ) -> Option<Arc<str>> {
+        let view = self.rename_rows(level)?;
         let ix = view.iter().position(|e| &*e.name == name)?;
         let next = if forward { ix + 1 } else { ix.checked_sub(1)? };
         view.get(next).map(|e| Arc::clone(&e.name))
@@ -3173,7 +3208,7 @@ impl Explorer {
         }
         let new_name = typed.trim().to_owned();
         let entry = self
-            .rename_rows()
+            .rename_rows(renaming.level.as_deref())
             .and_then(|v| v.iter().find(|e| e.name == renaming.name).cloned());
         if renaming.batch.len() <= 1
             && let Some(shown) = entry.as_ref().and_then(|e| e.shown.clone())
@@ -3202,7 +3237,7 @@ impl Explorer {
             return false;
         }
         focus_list(window, cx);
-        let Some(dir) = self.rename_root() else {
+        let Some(dir) = self.rename_root(renaming.level.as_deref()) else {
             return false;
         };
         if renaming.batch.len() > 1 {
@@ -3215,9 +3250,11 @@ impl Explorer {
         // Point the selection at the new name first so it gets selected when the watcher reports
         // it. Not when the rename ended because another item was clicked: the selection stays on
         // that one, as in File Explorer (#874).
-        // A search hit keeps its name until it has the new one (`search_rename.rs`).
+        // A search hit keeps its name until it has the new one (`search_rename.rs`), and so does
+        // an item of a level's column, which isn't in the folder shown.
         let clicked_away = !self.selection.contains(&renaming.name);
-        let select = if moving_on || clicked_away || self.search.mode {
+        let elsewhere = self.search.mode || renaming.level.is_some();
+        let select = if moving_on || clicked_away || elsewhere {
             Vec::new()
         } else {
             self.selection.select_name(Arc::clone(&new_name_arc));
@@ -3291,7 +3328,7 @@ impl Explorer {
         visible: String,
         cx: &mut Context<Self>,
     ) {
-        let Some(view) = self.rename_rows() else {
+        let Some(view) = self.rename_rows(None) else {
             return;
         };
         let batch: HashSet<&Arc<str>> = renaming.batch.iter().collect();
@@ -3508,7 +3545,11 @@ impl Explorer {
         if self.search.mode {
             return;
         }
-        let Some(model) = &self.model else { return };
+        // The new folder goes where the items are: a level's column when one of its is picked.
+        let picked_in = self.level_pick().map(|(model, _)| model);
+        let Some(model) = picked_in.or(self.model.as_ref()) else {
+            return;
+        };
         let sources: Vec<PathBuf> = self
             .selected_targets()
             .into_iter()
@@ -3650,7 +3691,7 @@ impl Explorer {
             .is_some_and(|v| v.iter().any(|e| e.name == name))
         {
             self.awaited.rename_when_appears = None;
-            self.start_rename_as(name, fresh, window, cx);
+            self.start_rename_as(name, fresh, None, window, cx);
         }
     }
 
@@ -3695,7 +3736,8 @@ impl Explorer {
             self.error_action.take(),
             self.error_failures.take(),
         );
-        self.start_rename(Arc::clone(&again.name), window, cx);
+        let name = Arc::clone(&again.name);
+        self.start_rename_as(name, false, again.level.clone(), window, cx);
         (self.error, self.error_action, self.error_failures) = notice;
         let Some(renaming) = self.renaming.as_mut() else {
             return;
@@ -3735,6 +3777,10 @@ impl Explorer {
             && !self.confirm_dialog.is_open()
             && self.admin_ask.is_none()
             && (self.list_focus.is_focused(window) || self.error_toast_held(window))
+            && (again.level.as_deref()).is_none_or(|level| {
+                let picked = self.level_pick();
+                picked.is_some_and(|(model, e)| model.path == level && e.name == again.name)
+            })
             && selection.len() == again.selected.len()
             && again.selected.iter().all(|name| selection.contains(name))
     }

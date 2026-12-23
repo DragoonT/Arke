@@ -520,6 +520,7 @@ impl Explorer {
         } else if let Some(view) = self.view() {
             self.reveal_item(ix);
             self.similar.unfocus();
+            self.drop_level_pick();
             self.selection.move_cursor(&view, ix);
             self.cursor = Some(ix);
             self.scroll_to_cursor = None;
@@ -667,6 +668,7 @@ impl Explorer {
             self.resolve_cursor();
         } else {
             self.selection.clear();
+            self.drop_level_pick();
         }
         cx.notify();
     }
@@ -696,7 +698,13 @@ impl Explorer {
                 return;
             }
         }
-        if let Some(ix) = self.current_cursor() {
+        // The folder shown was clicked in its parent's column: there is nothing to open there.
+        let picked = self
+            .level_pick_item()
+            .filter(|(path, _)| self.current_path() != Some(path.as_path()));
+        if let Some(target) = picked {
+            self.open_targets(&[target], cx);
+        } else if let Some(ix) = self.current_cursor() {
             self.open_index(ix, cx);
         }
     }
@@ -714,9 +722,7 @@ impl Explorer {
         if Self::open_folders_in_tabs(&targets, cx) {
             return;
         }
-        if let Some(ix) = self.current_cursor()
-            && let Some((path, true)) = self.path_at(ix)
-        {
+        if let Some((path, true)) = self.command_item() {
             cx.emit(ExplorerEvent::OpenInNewTab {
                 path,
                 activate: true,
@@ -753,11 +759,18 @@ impl Explorer {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match self.current_cursor().and_then(|ix| self.path_at(ix)) {
+        match self.command_item() {
             Some((path, true)) => cx.emit(ExplorerEvent::OpenInSplit { path }),
             Some((path, false)) => self.open_archives_in(&[path], EnterIn::Split),
             None => {}
         }
+    }
+
+    /// The one item a command for a single item is for, and whether it is a folder: the one
+    /// pressed in the columns before the current one, else the one under the cursor.
+    fn command_item(&self) -> Option<(PathBuf, bool)> {
+        self.level_pick_item()
+            .or_else(|| self.path_at(self.current_cursor()?))
     }
 
     /// Alt+Enter: the Properties window for the selection (the folder itself when nothing is

@@ -1571,6 +1571,24 @@ menuorder.add_line:
   uk: Додати роздільник
   sk: Pridať oddeľovač
   cs: Přidat oddělovač
+menuorder.no_line:
+  en: "A separator goes between two items. Select one that has another right below it"
+  zh-TW: "分隔線要放在兩個項目之間，請選取下面緊接著另一個項目的項目"
+  zh-CN: "分隔线要放在两个项目之间，请选择下面紧接着另一个项目的项目"
+  de: "Eine Trennlinie steht zwischen zwei Einträgen. Einen Eintrag auswählen, auf den direkt ein weiterer folgt"
+  es: "Un separador va entre dos elementos. Selecciona uno que tenga otro justo debajo"
+  pt-BR: "Um separador fica entre dois itens. Selecione um que tenha outro logo abaixo"
+  ja: "区切り線は 2 つの項目の間に入ります。すぐ下に別の項目がある項目を選んでください"
+  ru: "Разделитель ставится между двумя пунктами. Выберите пункт, сразу под которым есть другой"
+  fr: "Un séparateur se place entre deux éléments. Sélectionnez-en un suivi directement d'un autre"
+  ko: "구분선은 두 항목 사이에 들어갑니다. 바로 아래에 다른 항목이 있는 항목을 선택하세요"
+  th: "เส้นคั่นต้องอยู่ระหว่างสองรายการ เลือกรายการที่มีอีกรายการอยู่ถัดลงไปทันที"
+  vi: "Đường phân cách nằm giữa hai mục. Hãy chọn mục có một mục khác ngay bên dưới"
+  it: "Un separatore va tra due elementi. Selezionane uno con un altro subito sotto"
+  pl: "Separator trafia między dwa elementy. Wybierz element, pod którym od razu jest następny"
+  uk: "Роздільник ставиться між двома пунктами. Виберіть пункт, одразу під яким є інший"
+  sk: Oddeľovač patrí medzi dve položky. Vyberte položku, pod ktorou je hneď ďalšia
+  cs: Oddělovač patří mezi dvě položky. Vyberte položku, pod kterou je hned další
 menuorder.line:
   en: "Separator"
   zh-TW: "分隔線"

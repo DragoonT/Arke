@@ -215,11 +215,11 @@ impl Explorer {
             cx.notify();
             return;
         }
-        let Some(model) = self.model.as_ref() else {
+        let Some(folder) = self.targets_dir() else {
             return;
         };
-        let beside = archive_path.parent().filter(|_| in_archive(&model.path));
-        let parent = beside.unwrap_or(&model.path).to_path_buf();
+        let beside = archive_path.parent().filter(|_| in_archive(folder));
+        let parent = beside.unwrap_or(folder).to_path_buf();
         let work = Extraction {
             archive: archive_path,
             here,
@@ -335,7 +335,7 @@ impl Explorer {
     /// this tab's extraction or compression running now, if any (#407). Items in an archive are
     /// unpacked first, and their zip goes into the folder the archive is in.
     pub(super) fn start_compress(&mut self, targets: &[(PathBuf, bool)], cx: &mut Context<Self>) {
-        if let Some(parent) = self.current_path().map(folder_on_disk) {
+        if let Some(parent) = self.targets_dir().map(folder_on_disk) {
             self.compress_into(targets, parent, cx);
         }
     }

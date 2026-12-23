@@ -335,6 +335,7 @@ impl Explorer {
                 self.reset_filter(cx);
             }
             self.compare = None;
+            self.drop_level_pick();
             self.reset_collapsed_groups();
 
             // So does Quick Look: left open, it would pop up again over the new folder.

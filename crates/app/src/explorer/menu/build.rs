@@ -81,6 +81,7 @@ impl Explorer {
         self.press.hover_pick = None;
         if !self.search.mode {
             self.selection.clear();
+            self.drop_level_pick();
         }
         self.open_context_menu(event.position, window, cx);
         // The list is focusable. Without this GPUI hands focus back to the list afterwards and the
@@ -137,6 +138,9 @@ impl Explorer {
         {
             return None;
         }
+        if let Some((_, picked)) = self.level_pick() {
+            return Some(picked.is_cloud_pinned());
+        }
         let view = self.view()?;
         Some(
             view.iter()
@@ -148,6 +152,9 @@ impl Explorer {
     pub(in crate::explorer) fn menu_targets(&self) -> Vec<(PathBuf, bool)> {
         if self.search.mode {
             return self.selected_hit_items();
+        }
+        if let Some(picked) = self.level_pick_item() {
+            return vec![picked];
         }
         let (Some(model), Some(view)) = (self.model.as_ref(), self.view()) else {
             return Vec::new();
@@ -209,7 +216,7 @@ impl Explorer {
 
     /// A right press on items: makes their menu now, reading the Windows menu while the button
     /// is down, to show on release (`open_context_menu`). Replaces one made before.
-    pub(super) fn make_early_menu(&mut self, shift: bool, cx: &mut Context<Self>) {
+    pub(in crate::explorer) fn make_early_menu(&mut self, shift: bool, cx: &mut Context<Self>) {
         if let Some(early) = self.context_menu.early.take() {
             self.drop_early_menu(early);
         }
@@ -1155,6 +1162,9 @@ impl Explorer {
                 .iter()
                 .any(|(at, hit)| at == path && hit.entry.is_link());
         }
+        if let Some((_, picked)) = self.level_pick() {
+            return picked.is_link();
+        }
         let (Some(model), Some(name)) = (self.model.as_ref(), path.file_name()) else {
             return false;
         };
@@ -1727,7 +1737,7 @@ pub(super) fn add_custom_rows(
     }
     let rows = rows.into_iter().map(|(key, name)| {
         let command = MenuCommand::Custom(key);
-        let icon = crate::menu_pin_looks::icon(key).map(crate::media::MenuIcon::new);
+        let icon = crate::menu_pin_looks::icon(key);
         MenuEntry::Item(MenuItem {
             glyph: glyph_for(command).filter(|_| icon.is_none()),
             icon,

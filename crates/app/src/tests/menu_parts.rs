@@ -684,6 +684,42 @@ fn pinned_rows_that_are_gone_keep_their_places(cx: &mut TestAppContext) {
     assert_eq!(expanded_more_options::rows(&view, cx), greyed);
 }
 
+/// #367: a pinned command drawn before its source answers says all it will say then, the access
+/// key written after its name too.
+#[gpui::test]
+fn a_pinned_row_drawn_ahead_has_its_access_key(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![file("a.txt", 1)]);
+    let shell = shell_with_extensions();
+    offer(&shell, |_| {
+        vec![ShellMenuEntry::Item {
+            access: Some(crate::shell::Access { key: 'N', at: None }),
+            id: 3,
+            verb: None,
+            label: OTHER.into(),
+            enabled: true,
+            checked: false,
+            default: false,
+            icon: None,
+        }]
+    });
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    pin_known(cx, &[(OTHER, OTHER_OWNER)]);
+    let access = |v: &Explorer| v.context_menu.open.as_ref()?.access_of(OTHER);
+    right_click(&view, cx, Some(0));
+    wait_until(cx, &view, "it is read", |v| access(v) == Some('N'));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    let (whole, parts) = hold_both(&shell);
+    right_click(&view, cx, Some(0));
+    assert_eq!(view.update(cx, |v, _| access(v)), Some('N'));
+    answer_parts(&shell, &parts, 1, &view, cx);
+    answer_whole(&shell, &whole, &view, cx);
+    assert_eq!(view.update(cx, |v, _| access(v)), Some('N'));
+}
+
 /// The whole Windows menu in without a pinned command greys its row in its place, also before the
 /// command's own source answers. A packaged app's, which that menu may leave out, waits for its
 /// own source.
