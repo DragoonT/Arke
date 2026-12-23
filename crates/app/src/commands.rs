@@ -455,9 +455,7 @@ pub(crate) static COMMANDS: &[Command] = &[
     command!(
         "properties",
         LIST,
-        // The right Alt is AltGr on many keyboards, which presses Ctrl as well: File Explorer opens
-        // Properties with it too.
-        ["alt-enter", "ctrl-alt-enter"],
+        ["alt-enter"],
         crate::explorer::ShowProperties
     ),
     command!(
@@ -921,6 +919,12 @@ pub(crate) fn bind_defaults(cx: &mut App) {
     crate::palette::bind_keys(cx);
 }
 
+/// What `key` is with the right Alt where that is AltGr, which presses Ctrl as well, if it is to
+/// work there too. Only Alt+Enter does in File Explorer; AltGr with a letter types a character.
+fn with_alt_gr(key: &str) -> Option<&'static str> {
+    (key == "alt-enter").then_some("ctrl-alt-enter")
+}
+
 /// Whether `binding` is one of the default keys of `command`, which new keys replace.
 fn replaces(command: &Command, binding: &KeyBinding) -> bool {
     let [key] = binding.keystrokes() else {
@@ -930,7 +934,8 @@ fn replaces(command: &Command, binding: &KeyBinding) -> bool {
         && command
             .keys
             .iter()
-            .any(|k| canonical(k).is_some_and(|k| k == key.unparse(OS)))
+            .flat_map(|k| [Some(*k), with_alt_gr(k)])
+            .any(|k| k.and_then(canonical).is_some_and(|k| k == key.unparse(OS)))
 }
 
 /// The key map with `overrides` applied: bindings of changed commands are replaced.
@@ -958,10 +963,12 @@ fn rebuild(overrides: &Overrides, cx: &mut App) {
                 continue;
             };
             let predicate = std::rc::Rc::new(predicate);
-            for key in keys_of(command, overrides) {
+            let keys = keys_of(command, overrides);
+            let alt_gr = keys.iter().filter_map(|key| with_alt_gr(key));
+            for key in keys.iter().map(String::as_str).chain(alt_gr) {
                 // `load` maps keys like Shift+2 the way the keyboard produces them.
                 if let Ok(binding) = KeyBinding::load(
-                    &key,
+                    key,
                     command.action(),
                     Some(std::rc::Rc::clone(&predicate)),
                     false,

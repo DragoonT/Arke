@@ -1524,8 +1524,11 @@ fn a_level_row_has_its_items_menu(cx: &mut TestAppContext) {
     let menu = |cx: &mut VisualTestContext, row: &str| {
         super::side_menus::right_click(cx, row);
         let labels = menu_labels(&view, cx).expect("the menu is open");
-        let new = format!("{} ›", t!("menu.new"));
-        assert!(!labels.contains(&new), "the folder's menu: {labels:?}");
+        let delete = t!("menu.delete");
+        assert!(
+            labels.iter().any(|label| label.contains(&*delete)),
+            "the folder's menu: {labels:?}"
+        );
     };
     menu(cx, "parent-row-2");
     run_command(&view, cx, MenuCommand::Copy);

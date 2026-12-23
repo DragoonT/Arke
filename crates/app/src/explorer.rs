@@ -346,6 +346,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", OpenSelected, list),
         KeyBinding::new("ctrl-enter", OpenInNewTab, list),
         KeyBinding::new("alt-enter", ShowProperties, list),
+        // The right Alt, where it is AltGr (`commands.rs` `with_alt_gr`).
         KeyBinding::new("ctrl-alt-enter", ShowProperties, list),
         KeyBinding::new("shift-enter", OpenLocation, list),
         KeyBinding::new("backspace", GoUp, list),
