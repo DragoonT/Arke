@@ -1679,6 +1679,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "read when a tooltip is about to show, not while a view draws",
     ),
     (
+        "workspace/tooltips.rs DROPPED",
+        "read when a tooltip is made, not while a view draws",
+    ),
+    (
         "workspace.rs PIN_FLASH",
         "set with the settings change the sidebar follows; the flash then animates itself",
     ),

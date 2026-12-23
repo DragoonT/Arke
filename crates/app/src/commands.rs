@@ -921,7 +921,7 @@ pub(crate) fn bind_defaults(cx: &mut App) {
 
 /// What `key` is with the right Alt where that is AltGr, which presses Ctrl as well, if it is to
 /// work there too. Only Alt+Enter does in File Explorer; AltGr with a letter types a character.
-fn with_alt_gr(key: &str) -> Option<&'static str> {
+pub(crate) fn with_alt_gr(key: &str) -> Option<&'static str> {
     (key == "alt-enter").then_some("ctrl-alt-enter")
 }
 

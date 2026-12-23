@@ -129,7 +129,10 @@ fn the_list_agrees_with_the_keys_bound_by_default(cx: &mut TestAppContext) {
                 .default_keys()
                 .iter()
                 .chain(command.also_keys())
-                .map(|k| (*k).to_owned())
+                .copied()
+                .flat_map(|k| [Some(k), crate::commands::with_alt_gr(k)])
+                .flatten()
+                .map(str::to_owned)
                 .collect();
             assert_eq!(bound, listed, "keys of {}", command.id);
             for key in command.default_keys() {
