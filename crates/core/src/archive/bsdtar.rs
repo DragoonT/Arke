@@ -25,7 +25,7 @@
 //!   ([`extract_staged`]), under the same check.
 
 use super::contents::{Each, Found};
-use super::rar_sums::{self, Sums};
+use super::rar_sums::{self, Stated, Sums};
 use super::system::system_dir;
 use super::{
     ArchiveError, ArchiveKind, ArchiveListing, CountingReader, Dest, ExtractOptions,
@@ -405,8 +405,14 @@ pub(super) fn extract(
     if kind != ArchiveKind::Rar {
         return extract_stream(tar, kind, archive, None, places, opts);
     }
-    let Some(sums) = rar_sums::read(&super::rar_volumes(archive)) else {
-        return extract_staged(tar, kind, archive, None, places, opts);
+    let sums = match rar_sums::read(&super::rar_volumes(archive)) {
+        Stated::Sums(sums) => sums,
+        Stated::Locked => {
+            return Err(ArchiveError::Locked {
+                format: kind.label(),
+            });
+        }
+        Stated::Unsure => return extract_staged(tar, kind, archive, None, places, opts),
     };
     match extract_stream(tar, kind, archive, Some(&sums), places, opts) {
         Err(first) if broke_stream(&first) => {
@@ -1195,7 +1201,7 @@ mod tests {
             rar_sums::build::archive(false, &[file("a.exe", FIRST), file("b.exe", SECOND)]),
         )
         .unwrap();
-        let sums = rar_sums::read(&[&archive]).unwrap();
+        let sums = rar_sums::read(&[&archive]).sums().unwrap();
         let root = dir.path().join("staged");
         fs::create_dir(&root).unwrap();
         for (name, data) in files {

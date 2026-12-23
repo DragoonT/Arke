@@ -17,8 +17,9 @@
 use super::contents::{Each, Found, FoundKind};
 use super::{
     ArchiveError, ArchiveKind, ArchiveListing, ExtractOptions, ExtractProgress, ExtractSummary,
-    Place, Places, SystemReaderError, Verified, Watch, cancelled, dates, rar_sums, rar_volumes,
-    shortlist,
+    Place, Places, SystemReaderError, Verified, Watch, cancelled, dates,
+    rar_sums::{self, Stated},
+    rar_volumes, shortlist,
 };
 use std::ffi::{CStr, c_char, c_int, c_long, c_void};
 use std::fs;
@@ -264,6 +265,15 @@ impl<'a> Reader<'a> {
             }
         };
         SystemReaderError { code, message }
+    }
+
+    /// Whether the DLL can tell encrypted entries of this format. The one in Windows 10 can't in a
+    /// RAR5, and gives their encrypted bytes as the content. Asked after an entry was read.
+    fn knows_encryption(&self) -> bool {
+        /// `ARCHIVE_READ_FORMAT_ENCRYPTION_UNSUPPORTED`
+        const UNSUPPORTED: c_int = -2;
+        // SAFETY: `raw` is valid and not in the fatal state (checked first).
+        !self.fatal && unsafe { (self.api.has_encrypted_entries)(self.raw) } != UNSUPPORTED
     }
 
     /// Turns a failed open / header read into the most specific error.
@@ -525,9 +535,9 @@ pub(super) fn extract(
     let total = size(kind, archive);
     let mut reader = Reader::open(api, kind, &volumes, opts.decode_legacy)?;
     // The DLL passes on a file that doesn't match its checksum without a word.
-    let sums = (kind == ArchiveKind::Rar)
-        .then(|| rar_sums::read(&volumes))
-        .flatten();
+    let stated = (kind == ArchiveKind::Rar).then(|| rar_sums::read(&volumes));
+    let locked = matches!(stated, Some(Stated::Locked));
+    let sums = stated.and_then(Stated::sums);
     let known = sums.as_ref().map(|sums| |size, crc| sums.has(size, crc));
     let dest = places.dest;
     let reads_through = reads_through(kind, &volumes);
@@ -577,7 +587,9 @@ pub(super) fn extract(
                 summary.dirs += 1;
             }
             EntryType::File => {
-                if header.encrypted {
+                // Of an archive with both kinds of files, only a DLL that knows encryption can say
+                // which this is.
+                if header.encrypted || (locked && !reader.knows_encryption()) {
                     return Err(ArchiveError::Locked {
                         format: kind.label(),
                     });

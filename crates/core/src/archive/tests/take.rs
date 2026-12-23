@@ -455,7 +455,7 @@ fn items_come_out_of_the_formats_windows_reads() {
         check("tar", &|places| {
             bsdtar::extract(&tar, kind, &rar, places, &options)
         });
-        let sums = rar_sums::read(&[&rar]);
+        let sums = rar_sums::read(&[&rar]).sums();
         check("staged", &|places| {
             bsdtar::extract_staged(&tar, kind, &rar, sums.as_ref(), places, &options)
         });
