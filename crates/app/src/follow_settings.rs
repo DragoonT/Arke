@@ -530,6 +530,8 @@ fn apply_language(locale: &str, cx: &mut App) {
     if *rust_i18n::locale() != *locale {
         rust_i18n::set_locale(locale);
         arke_core::format::language_changed();
+        // Desktop, Downloads and the like get their names as they are read.
+        workspace::reload_places_everywhere(cx);
         changed = true;
     }
     if changed {
