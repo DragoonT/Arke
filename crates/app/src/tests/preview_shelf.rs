@@ -1296,6 +1296,47 @@ fn a_wide_spreadsheet_scrolls_sideways_in_the_pane(cx: &mut TestAppContext) {
     );
 }
 
+/// #2534: turning the wheel past the end of a spreadsheet leaves the row numbers beside their rows
+/// and the column letters over their columns.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_spreadsheets_numbers_stay_with_their_rows_at_the_end(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let book = arke_core::office::fixtures::xlsx(&[("Data", &wide_sheet(80, 30))], &[], "");
+    fs.insert_dir(r"C:\w", vec![file("wide.xlsx", book.len() as u64)]);
+    fs.set_content(Path::new(r"C:\w\wide.xlsx"), book);
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\w");
+    wait_until(cx, &view, "load", loaded(r"C:\w"));
+    show_preview_pane(cx);
+    cx.simulate_keystrokes("down");
+    wait_until_app(cx, &view, "sheet", |v, cx| {
+        matches!(
+            v.preview.read(cx).shown().map(|p| &p.body),
+            Some(PreviewBody::Workbook(_))
+        )
+    });
+    cx.run_until_parked();
+    let sheet = cx.debug_bounds("preview-sheet").expect("the grid is drawn");
+    // Close to the end first, then a turn that reaches past it.
+    let (_, max) = pane_scroll(cx, &view);
+    plain_wheel(cx, sheet.center(), 20. - max.1);
+    plain_wheel(cx, sheet.center(), -100.);
+    shift_wheel(cx, sheet.center(), 20. - max.0);
+    shift_wheel(cx, sheet.center(), -100.);
+
+    let row = cx.debug_bounds("sheet-row-80").expect("the last row");
+    let number = cx.debug_bounds("sheet-number-80").expect("its number");
+    assert!(
+        (row.top() - number.top()).abs() < gpui::px(2.),
+        "{number:?} beside {row:?}"
+    );
+    let letter = cx.debug_bounds("sheet-column-30").expect("its letter");
+    assert!(
+        (row.right() - letter.right()).abs() < gpui::px(2.),
+        "{letter:?} over the end of {row:?}"
+    );
+}
+
 /// CSV and TSV keep each row on one line and scroll sideways; other text still wraps.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
