@@ -107,6 +107,8 @@ pub struct FtpOptions {
     /// A listing asked for by path answers with the folder itself (#2467); one without a path
     /// lists the folder the client is in.
     pub list_self: bool,
+    /// FEAT offers MFMT, which dates the file.
+    pub mfmt: bool,
 }
 
 /// A running server.
@@ -441,6 +443,9 @@ impl Conn<'_> {
                 if self.options.mdtm.is_some() {
                     text.push_str(" MDTM\r\n");
                 }
+                if self.options.mfmt {
+                    text.push_str(" MFMT\r\n");
+                }
                 text.push_str(" SIZE\r\n211 End");
                 self.say(&text)?;
             }
@@ -507,6 +512,7 @@ impl Conn<'_> {
                     self.say("550 Failed to open directory.")?;
                 }
             }
+            "MFMT" if self.options.mfmt => self.mfmt(name)?,
             "RETR" => match std::fs::read(&path) {
                 Ok(bytes) if path.is_file() => self.send_data(&bytes)?,
                 _ => {
@@ -560,6 +566,19 @@ impl Conn<'_> {
             _ => self.say("502 Command not implemented.")?,
         }
         Ok(())
+    }
+
+    /// Answers `MFMT <YYYYMMDDHHMMSS> <path>`.
+    fn mfmt(&mut self, arg: &str) -> std::io::Result<()> {
+        let dated = arg.split_once(' ').and_then(|(stamp, name)| {
+            let civil = jiff::civil::DateTime::strptime("%Y%m%d%H%M%S", stamp).ok()?;
+            let at = civil.to_zoned(jiff::tz::TimeZone::UTC).ok()?.timestamp();
+            arke_core::fs::set_modified(&self.local(name), at.into()).ok()
+        });
+        match dated {
+            Some(()) => self.say(&format!("213 Modify={arg}")),
+            None => self.say("550 Could not set the time."),
+        }
     }
 
     /// Answers MLST.

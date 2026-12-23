@@ -458,6 +458,8 @@ struct Features {
     utf8: bool,
     /// MDTM, a file's time in UTC.
     mdtm: bool,
+    /// MFMT, which sets it.
+    mfmt: bool,
 }
 
 impl Features {
@@ -471,6 +473,8 @@ impl Features {
                 features.utf8 = true;
             } else if line == "MDTM" {
                 features.mdtm = true;
+            } else if line == "MFMT" {
+                features.mfmt = true;
             }
         }
         features
@@ -837,6 +841,26 @@ impl Session {
             .first()
             .filter(|_| reply.code == 213)
             .and_then(|line| listing::parse_fact_time(line)))
+    }
+
+    /// Dates the item at `path`, on a server that has `MFMT`; the others can't be asked.
+    pub(crate) fn set_modified(
+        &mut self,
+        path: &str,
+        time: SystemTime,
+        cancel: Cancel<'_>,
+    ) -> RemoteResult<()> {
+        if !self.features.mfmt {
+            return Ok(());
+        }
+        let Some(stamp) = listing::fact_time(time) else {
+            return Ok(());
+        };
+        let mut arg = stamp.into_bytes();
+        arg.push(b' ');
+        arg.extend(self.wire(path)?);
+        let reply = self.command(cancel, "MFMT", &arg)?;
+        check(reply, &[213], Unknown::Server).map(|_| ())
     }
 
     /// Whether the server can enter `path`.
