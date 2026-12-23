@@ -158,7 +158,7 @@ impl Paths {
 
 /// Waits for `rx` with this thread's messages handled, as the drag loop around it does. `None`:
 /// the sender is gone, or Arke is quitting.
-pub(super) fn wait_handling_messages<T>(rx: &flume::Receiver<T>) -> Option<T> {
+pub(super) fn wait_handling_messages<T: 'static>(rx: &flume::Receiver<T>) -> Option<T> {
     /// How long before looking at `rx` again when no message comes.
     const TICK_MS: u32 = 30;
     // The drag runs inside a task of the app's: the card is made and kept up by others.
