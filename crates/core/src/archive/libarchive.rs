@@ -272,7 +272,9 @@ impl<'a> Reader<'a> {
         // SAFETY: `raw` is valid and not in the fatal state (checked first).
         let encrypted = !self.fatal && unsafe { (self.api.has_encrypted_entries)(self.raw) } > 0;
         if encrypted || source.message.to_ascii_lowercase().contains("encrypt") {
-            ArchiveError::Encrypted
+            ArchiveError::Locked {
+                format: kind.label(),
+            }
         } else if opening {
             ArchiveError::NotSystemFormat {
                 format: kind.label(),
@@ -576,7 +578,9 @@ pub(super) fn extract(
             }
             EntryType::File => {
                 if header.encrypted {
-                    return Err(ArchiveError::Encrypted);
+                    return Err(ArchiveError::Locked {
+                        format: kind.label(),
+                    });
                 }
                 let position = Arc::clone(&reader.position);
                 let mut on_bytes = |_: u64| {

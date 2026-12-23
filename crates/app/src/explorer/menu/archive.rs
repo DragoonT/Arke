@@ -130,11 +130,12 @@ fn report(ops: &crate::shell::OpProgress, p: ExtractProgress) {
     });
 }
 
-/// The archive is fine but compressed in a way Arke has no reader for.
+/// The archive is fine, but compressed or encrypted in a way Arke has no reader for.
 const fn can_not_read(e: &archive::ArchiveError) -> bool {
     matches!(
         e,
         archive::ArchiveError::UnsupportedMethod { .. }
+            | archive::ArchiveError::Locked { .. }
             | archive::ArchiveError::SystemUnsupported { .. }
             | archive::ArchiveError::SystemReaderMissing { .. }
     )

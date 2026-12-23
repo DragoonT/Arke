@@ -193,6 +193,13 @@ pub enum ArchiveError {
     /// can't be told apart).
     #[error("{}", t!("archive.wrong_password"))]
     WrongPassword,
+    /// It is password-protected, and the reader Windows has for the format can't decrypt: no
+    /// password helps, so none is asked for (#2639).
+    #[error("{}", t!("archive.locked", format = .format))]
+    Locked {
+        /// Format label (`RAR`, `tar.xz`...).
+        format: &'static str,
+    },
     /// The archive uses a compression method the reader doesn't implement.
     #[error("{}", t!("archive.unsupported_method", method = .method))]
     UnsupportedMethod {

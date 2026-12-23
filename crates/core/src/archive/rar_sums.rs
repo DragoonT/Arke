@@ -457,6 +457,25 @@ pub(super) mod build {
         out
     }
 
+    /// A password-protected file's block: `data` is what its content was encrypted to.
+    pub(in super::super) fn locked_file(name: &str, data: &[u8]) -> Vec<u8> {
+        let mut fields = Vec::new();
+        number(0, &mut fields);
+        number(data.len() as u64, &mut fields);
+        number(0x20, &mut fields);
+        number(0, &mut fields);
+        number(0, &mut fields);
+        number(name.len() as u64, &mut fields);
+        fields.extend_from_slice(name.as_bytes());
+        // The encryption record: its kind, version (AES-256), no flags, the KDF count, the salt
+        // and the initialization vector.
+        let mut record = vec![1, 0, 0, 15];
+        record.extend([3; 32]);
+        let mut extra = vec![record.len() as u8];
+        extra.extend(record);
+        block(2, 0, &fields, &extra, data)
+    }
+
     /// A file's block, stating `crc` (`None`: it has no CRC-32).
     pub(in super::super) fn file(name: &str, data: &[u8], crc: Option<u32>) -> Vec<u8> {
         let mut fields = Vec::new();

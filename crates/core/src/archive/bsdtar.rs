@@ -308,7 +308,9 @@ fn status_error(kind: ArchiveKind, code: i32, message: String) -> Option<Archive
     // Its own extraction skips a name that doesn't fit the code page, and says so.
     let name = lower.contains("unreadable filename");
     Some(if lower.contains("encrypt") {
-        ArchiveError::Encrypted
+        ArchiveError::Locked {
+            format: kind.label(),
+        }
     } else if code.cast_unsigned() == STATUS_ACCESS_VIOLATION || name {
         ArchiveError::TarNames { source }
     } else if lower.contains("unrecognized archive format")
@@ -817,7 +819,7 @@ fn staged_try(
                 // the check is what is known.
                 return Err(Failure::Found(match outcome {
                     Err(
-                        why @ (ArchiveError::Encrypted
+                        why @ (ArchiveError::Locked { .. }
                         | ArchiveError::TarNames { .. }
                         | ArchiveError::SystemUnsupported { .. }),
                     ) => why,
@@ -1386,7 +1388,7 @@ mod tests {
         ));
         assert!(matches!(
             status_error(kind, 1, "tar.exe: Encrypted file is unsupported".into()),
-            Some(ArchiveError::Encrypted)
+            Some(ArchiveError::Locked { format: "RAR" })
         ));
         let other = status_error(kind, 2, "tar.exe: Truncated input file".into());
         assert!(
