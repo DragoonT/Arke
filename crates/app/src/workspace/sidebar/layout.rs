@@ -576,11 +576,8 @@ impl Sidebar {
             .frame(self.favorite_drag.pin_dragging);
         // The current folder's highlight travels to its row (or tile) when it changes (#605).
         self.places_glide.target(current.as_ref());
-        self.placed_below.set((
-            runs.below.contains(&Item::Favorites),
-            runs.below.contains(&Item::ThisPc),
-        ));
-        // This PC sets it again where it is drawn.
+        self.tiles_below.set(runs.below.contains(&Item::Favorites));
+        // This PC or Network sets it again where it is drawn.
         self.here_row.set(None);
         let items = self.place_rows(&runs.above, false, current.as_deref(), &places, cx);
         // The tabs come first: the line is under them and sets their height, not the places'. It
@@ -588,6 +585,7 @@ impl Sidebar {
         let lead = Self::tabs_lead(cx);
         self.keys.enter(Part::Below);
         let below_items = self.place_rows(&runs.below, !lead, current.as_deref(), &places, cx);
+        self.reveal_here();
         self.keys.enter(Part::Foot);
         let foot = self.render_foot(cx);
         self.keys.enter(Part::Above);

@@ -542,9 +542,8 @@ pub(crate) struct Sidebar {
     /// The sections arranged below the tabs (`layout.rs`): their list and its scrollbar.
     pub(super) places_below_scroll: gpui::ScrollHandle,
     pub(super) places_below_bar: crate::scrollbar::ScrollbarDrag,
-    /// Whether the favorites and This PC were drawn below the tabs last frame: the lists their
-    /// tiles and rows scroll in.
-    pub(super) placed_below: std::cell::Cell<(bool, bool)>,
+    /// Whether the favorites were drawn below the tabs last frame: the list their tiles scroll in.
+    pub(super) tiles_below: std::cell::Cell<bool>,
     /// The vertical tab list's scrollbar (#323), and the tab last scrolled into view there (the
     /// active one, once each time it changes or the list changes height).
     pub(super) tabs_bar: crate::scrollbar::ScrollbarDrag,
@@ -585,8 +584,9 @@ pub(crate) struct Sidebar {
     /// The window's scale factor as of the last frame: what a favorite's icon is asked for at
     /// (#761). The active view's own is only set while it draws a list, which a page hides.
     pub(super) window_scale: std::cell::Cell<f32>,
-    /// Index among the places of the current folder's row under This PC, while drawing it.
-    pub(super) here_row: std::cell::Cell<Option<usize>>,
+    /// The current folder's row in the tree (under This PC or Network) as drawn last: the list it
+    /// is in and its index there. A favorite's own row isn't one.
+    pub(super) here_row: std::cell::Cell<Option<(Part, usize)>>,
     /// The places were just scrolled to the current folder's row: next frame, a row of tiles cut
     /// in half at the top is scrolled on to a whole one (`Workspace::snap_tile_rows`).
     pub(super) snap_tiles: std::cell::Cell<bool>,
@@ -670,7 +670,7 @@ impl Sidebar {
             places_bar: crate::scrollbar::ScrollbarDrag::default(),
             places_below_scroll: ScrollHandle::new(),
             places_below_bar: crate::scrollbar::ScrollbarDrag::default(),
-            placed_below: std::cell::Cell::new((false, false)),
+            tiles_below: std::cell::Cell::new(false),
             tabs_bar: crate::scrollbar::ScrollbarDrag::default(),
             tabs_revealed: std::cell::Cell::new(None),
             tabs_stacked: std::cell::Cell::new(false),
@@ -734,19 +734,32 @@ impl Sidebar {
 
     /// The list the favorites' tiles scroll in: the places above the tabs, or the ones below.
     pub(super) fn tiles_scroll(&self) -> &ScrollHandle {
-        if self.placed_below.get().0 {
+        self.list_scroll(if self.tiles_below.get() {
+            Part::Below
+        } else {
+            Part::Above
+        })
+    }
+
+    /// The list the places arranged in `part` scroll in: above the tabs, or below.
+    pub(super) fn list_scroll(&self, part: Part) -> &ScrollHandle {
+        if part == Part::Below {
             &self.places_below_scroll
         } else {
             &self.places_scroll
         }
     }
 
-    /// The list This PC's rows scroll in.
-    pub(super) fn this_pc_scroll(&self) -> &ScrollHandle {
-        if self.placed_below.get().1 {
-            &self.places_below_scroll
-        } else {
-            &self.places_scroll
+    /// The tree just opened to the current folder: scrolls its row into view if needed, once every
+    /// section is drawn. It may be under Network, which is drawn on its own (#2477).
+    pub(super) fn reveal_here(&self) {
+        if self.reveal.replace(false)
+            && let Some((part, ix)) = self.here_row.get()
+        {
+            self.list_scroll(part).scroll_to_item(ix);
+            // Once it has scrolled: not leaving the tiles cut in half at the top.
+            self.snap_tiles.set(true);
+            self.frame_wanted.set(true);
         }
     }
 

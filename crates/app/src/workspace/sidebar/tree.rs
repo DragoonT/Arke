@@ -490,9 +490,9 @@ impl Sidebar {
             .map(crate::motion::Cue::serial);
         // A favorite that is the current folder is the selected row, not its twin under This PC.
         let here = current == Some(path) && (favorite || !self.fav_here.get());
-        if here {
+        if here && !favorite {
             // Where the current folder's row is, for scrolling it into view (#241).
-            self.here_row.set(Some(out.len()));
+            self.here_row.set(Some((self.keys.part(), out.len())));
         }
         // Shared, not borrowed: the rows under it are drawn with the window's context.
         let children = self.tree.children(path).cloned();
@@ -912,19 +912,9 @@ impl Sidebar {
         items: &mut Vec<AnyElement>,
         cx: &mut Context<Self>,
     ) {
-        self.here_row.set(None);
         let marked = current.map(marked_in_tree);
         let current = marked.as_deref();
         self.render_places(places, |kind| in_this_pc(kind, mapped), current, items, cx);
-        // The tree just opened to the current folder: scroll its row into view if needed.
-        if self.reveal.replace(false)
-            && let Some(ix) = self.here_row.get()
-        {
-            self.this_pc_scroll().scroll_to_item(ix);
-            // Once it has scrolled: not leaving the tiles cut in half at the top.
-            self.snap_tiles.set(true);
-            self.frame_wanted.set(true);
-        }
     }
 
     /// The rows of the `places` that `belongs` lists in a section, in the order arranged (#1262),
