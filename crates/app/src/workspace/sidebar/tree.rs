@@ -648,13 +648,13 @@ impl Sidebar {
                     }),
                 )
                 .when_some(space_tip, |d, (free, total)| {
-                    d.tooltip(move |_, cx| {
+                    d.tooltip(move |window, cx| {
                         let text = t!(
                             "home.space",
                             free = arke_core::format::format_size(free),
                             total = arke_core::format::format_size(total)
                         );
-                        cx.new(|_| Tooltip(text.into_owned().into())).into()
+                        Tooltip::view(text.into_owned(), window, cx)
                     })
                 })
                 .when_some(cut_tip, |d, tip| d.tooltip(crate::workspace::tooltip(tip)));

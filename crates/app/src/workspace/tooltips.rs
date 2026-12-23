@@ -2,19 +2,39 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under section 7 of the license: see NOTICE.
 
-//! Tooltips: plain text below the pointer, or below a toolbar control, and hidden in a window
-//! while a sidebar menu is open there.
+//! Tooltips: plain text below the pointer, or below a toolbar control. None is shown in a window
+//! while a sidebar menu is open there, or where something was just dropped.
 
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, Context, SharedString, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, AnyView, App, Context, Pixels, Point, SharedString, Window, div, prelude::*, px,
+};
 
 use crate::theme::{self, UiFont as _};
 
 /// Plain text tooltip.
-pub(crate) struct Tooltip(pub(crate) SharedString);
+pub(crate) struct Tooltip {
+    text: SharedString,
+    /// See [`rests_after_drop`].
+    quiet: bool,
+}
+
+impl Tooltip {
+    pub(crate) fn view(text: impl Into<SharedString>, window: &Window, cx: &mut App) -> AnyView {
+        let (text, quiet) = (text.into(), rests_after_drop(window));
+        cx.new(|_| Self { text, quiet }).into()
+    }
+}
+
+/// How far the pointer strays from where something was dropped and still rests there: as far as
+/// Windows lets a press stray before it is a drag.
+const STILL: Pixels = px(4.);
 
 thread_local! {
+    /// Where something was dropped last, by window.
+    static DROPPED: std::cell::RefCell<std::collections::HashMap<gpui::WindowId, Point<Pixels>>> =
+        std::cell::RefCell::default();
     /// Windows with a sidebar menu open (tab, history): their tooltips stay hidden, so a
     /// button's tooltip never shows over the menu it opened on a right click.
     static MENU_OPEN: std::cell::RefCell<std::collections::HashSet<gpui::WindowId>> =
@@ -32,6 +52,24 @@ pub(super) fn note_menu_open(window: &Window, open: bool) {
     });
 }
 
+/// Something is let go where the pointer is.
+pub(super) fn note_drop(window: &Window) {
+    let id = window.window_handle().window_id();
+    DROPPED.with_borrow_mut(|at| at.insert(id, window.mouse_position()));
+}
+
+/// Whether the pointer rests where something was just dropped. It is there for the drop, not for
+/// what it is on, whose tooltip would cover what became of it: that one stays away until the
+/// pointer comes back.
+fn rests_after_drop(window: &Window) -> bool {
+    let id = window.window_handle().window_id();
+    let now = window.mouse_position();
+    DROPPED.with_borrow(|at| {
+        at.get(&id)
+            .is_some_and(|at| (now.x - at.x).abs() <= STILL && (now.y - at.y).abs() <= STILL)
+    })
+}
+
 pub(crate) fn tooltips_hidden(window: &Window) -> bool {
     let id = window.window_handle().window_id();
     MENU_OPEN.with_borrow(|set| set.contains(&id))
@@ -42,12 +80,14 @@ pub(crate) fn tooltips_hidden(window: &Window) -> bool {
 /// where gpui puts tooltips (just below the mouse) down to the control's bottom edge plus the gap.
 pub(crate) struct TooltipBelow {
     text: SharedString,
-    pad: gpui::Pixels,
+    pad: Pixels,
+    /// See [`rests_after_drop`].
+    quiet: bool,
 }
 
 impl Render for TooltipBelow {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().when(!tooltips_hidden(window), |d| {
+        div().when(!self.quiet && !tooltips_hidden(window), |d| {
             d.pt(self.pad).child(tooltip_card(&self.text))
         })
     }
@@ -84,8 +124,8 @@ pub(crate) trait TooltipBelowExt:
             let pad = anchor.get().map_or(px(0.), |b| {
                 (b.bottom() + theme::tooltip_gap() - top).max(px(0.))
             });
-            let text = text.clone();
-            cx.new(|_| TooltipBelow { text, pad }).into()
+            let (text, quiet) = (text.clone(), rests_after_drop(window));
+            cx.new(|_| TooltipBelow { text, pad, quiet }).into()
         })
     }
 }
@@ -95,17 +135,18 @@ impl<E: gpui::StatefulInteractiveElement + gpui::ParentElement> TooltipBelowExt 
 /// Text tooltip for `.tooltip(...)`.
 pub(crate) fn tooltip(
     text: impl Into<SharedString>,
-) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text: SharedString = text.into();
-    move |_, cx| cx.new(|_| Tooltip(text.clone())).into()
+    move |window, cx| Tooltip::view(text.clone(), window, cx)
 }
 
 impl Render for Tooltip {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         // gpui puts a tooltip 1 px below the mouse, where the pointer's own arrow covers its
         // corner (#246). Like File Explorer's, it goes below the pointer instead.
-        div().when(!tooltips_hidden(window), |d| {
-            d.pt(theme::POINTER_CLEARANCE).child(tooltip_card(&self.0))
+        div().when(!self.quiet && !tooltips_hidden(window), |d| {
+            d.pt(theme::POINTER_CLEARANCE)
+                .child(tooltip_card(&self.text))
         })
     }
 }

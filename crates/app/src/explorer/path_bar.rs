@@ -1409,10 +1409,10 @@ impl Explorer {
                     .flex_1()
                     .min_w(if compact { path_blank_tight() } else { blank })
                     .h_full()
-                    .tooltip(|_, cx| {
+                    .tooltip(|window, cx| {
                         let tip =
                             crate::commands::with_key(t!("path.edit_tip"), "focus_path_bar", cx);
-                        cx.new(|_| crate::workspace::Tooltip(tip.into())).into()
+                        crate::workspace::Tooltip::view(tip, window, cx)
                     }),
             )
             .when(!compact, |bar| {
