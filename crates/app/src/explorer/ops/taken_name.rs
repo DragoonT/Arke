@@ -242,8 +242,8 @@ impl Explorer {
             ..OpFollowUp::default()
         };
         let mut again = again;
-        // A search hit follows the rename by itself.
-        if !again.in_search {
+        // A search hit and an item of a level's column follow the rename by themselves.
+        if !again.in_search && again.level.is_none() {
             let row = arke_core::tree::join(arke_core::tree::parent(&again.name), name);
             // Selected from now on, as the name typed in the box was.
             self.selection.select_name(Arc::clone(&row));

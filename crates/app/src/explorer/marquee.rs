@@ -127,6 +127,7 @@ impl Explorer {
         let base = if self.search.mode {
             self.search_marquee_base(additive)
         } else {
+            self.drop_level_pick();
             if !additive {
                 self.selection.clear();
                 self.cursor = None;

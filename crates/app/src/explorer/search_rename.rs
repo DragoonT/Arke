@@ -41,9 +41,13 @@ fn renamed(root: &Path, hit: &SearchHit, renames: &Renames) -> Option<SearchHit>
 }
 
 impl Explorer {
-    /// The rows a rename is about, each named as [`super::ops::Renaming::name`] has it.
-    pub(super) fn rename_rows(&mut self) -> Option<Arc<Vec<Entry>>> {
-        if self.search.mode {
+    /// The rows a rename is about, each named as [`super::ops::Renaming::name`] has it. `level`:
+    /// see [`super::ops::Renaming::level`].
+    pub(super) fn rename_rows(&mut self, level: Option<&Path>) -> Option<Arc<Vec<Entry>>> {
+        if let Some(dir) = level {
+            self.level_model(dir)
+                .map(|model| Arc::clone(&model.entries))
+        } else if self.search.mode {
             self.search_keys()
         } else {
             self.view()
@@ -52,8 +56,10 @@ impl Explorer {
 
     /// The folder those names start from: the top of the search in its results, which is nothing
     /// for "this PC", whose hits have whole paths.
-    pub(super) fn rename_root(&self) -> Option<PathBuf> {
-        if self.search.mode {
+    pub(super) fn rename_root(&self, level: Option<&Path>) -> Option<PathBuf> {
+        if let Some(dir) = level {
+            Some(dir.to_path_buf())
+        } else if self.search.mode {
             self.search
                 .results
                 .as_ref()
@@ -82,13 +88,15 @@ impl Explorer {
     }
 
     /// Items were renamed in Arke (`pairs`: old path, new path): the hits that are them, or in
-    /// them, go on under their new names where they are.
+    /// them, go on under their new names where they are, and so does the item picked in a level
+    /// of the column view.
     pub(crate) fn follow_renamed_hits(
         &mut self,
         renames: &Renames,
         pairs: &[(PathBuf, PathBuf)],
         cx: &mut Context<Self>,
     ) {
+        self.level_pick_follow(renames);
         let Some(results) = self.search.results.as_ref().filter(|_| self.search.mode) else {
             return;
         };
