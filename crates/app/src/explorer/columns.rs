@@ -50,7 +50,7 @@ use rust_i18n::t;
 use super::drop_policy::Role;
 use super::enter::{into_zip, is_zip};
 use super::view::cells::{RenamePlace, name_cell, rename_box_h};
-use super::view::decor::Marks;
+use super::view::decor::{Decoration, Marks};
 use super::{
     AppEvent, DragPreview, DraggedFiles, DropPlace, Explorer, Look, TakesDrops as _, ViewMode,
     layout,
@@ -868,32 +868,8 @@ impl Explorer {
                 // The folder shown on the right is marked.
                 let told = Told::default();
                 let is_picked = picked.as_ref() == Some(&name);
-                let rename = self
-                    .renaming
-                    .as_ref()
-                    .filter(|r| r.name == name && r.level.as_deref() == Some(&*dir))
-                    .map(|r| (r.input.clone(), r.problem));
-                let (pressed_in, pressed) = (dir.clone(), Arc::clone(&name));
                 self.level_row(level, ("row", ix), current, is_picked.then_some(focused), &told)
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            let (dir, name) = (pressed_in.clone(), Arc::clone(&pressed));
-                            this.on_level_right_down(dir, name, event, window, cx);
-                        }),
-                    )
-                    // What the window-wide listener doesn't hear yet, as on a list row.
-                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                        this.right_press_moved(event, window, cx);
-                    }))
-                    .on_mouse_up(
-                        MouseButton::Right,
-                        cx.listener(|this, event: &MouseUpEvent, window, cx| {
-                            if !cx.has_global::<super::RightDrag>() {
-                                this.right_press_released(event.position, window, cx);
-                            }
-                        }),
-                    )
+                    .map(|row| Self::with_level_menu(row, (dir.clone(), Arc::clone(&name)), cx))
                     .a11y_item(ix, current || is_picked, false, || {
                         crate::a11y::item_label(&self.shown_name_of(entry), &decor.spoken_tags())
                     })
@@ -915,28 +891,7 @@ impl Explorer {
                         theme::icon(),
                         self.measured.ui_scale,
                     ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap(theme::s_6())
-                            .map(|d| match rename {
-                                Some(_) => d.child(name_cell(
-                                    entry,
-                                    rename,
-                                    decor.name_text(),
-                                    RenamePlace::Row,
-                                    None,
-                                    rename_box_h(self.row_height()),
-                                    None,
-                                )),
-                                None => d
-                                    .child(div().min_w_0().truncate().child(decor.name_text()))
-                                    .children(Self::row_tags(&decor, false, cx)),
-                            }),
-                    )
+                    .child(self.level_name(entry, &dir, &decor, cx))
                     .when(is_dir, |d| d.child(chevron()))
                     .when_some(shortcut, |d, place| {
                         d.drop_target(place.look(Look::Told(Rc::clone(&told))))
@@ -959,6 +914,62 @@ impl Explorer {
                     .into_any_element()
             })
             .collect()
+    }
+
+    /// `row` of the item `name` in `dir` with the right button's part: a press picks the item, and
+    /// the menu comes on release.
+    fn with_level_menu(
+        row: Stateful<Div>,
+        (dir, name): (PathBuf, Arc<str>),
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        row.on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                this.on_level_right_down(dir.clone(), Arc::clone(&name), event, window, cx);
+            }),
+        )
+        // What the window-wide listener doesn't hear yet, as on a list row.
+        .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+            this.right_press_moved(event, window, cx);
+        }))
+        .on_mouse_up(
+            MouseButton::Right,
+            cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                if !cx.has_global::<super::RightDrag>() {
+                    this.right_press_released(event.position, window, cx);
+                }
+            }),
+        )
+    }
+
+    /// The name of `entry` in the level on `dir`, with its tags, or the box while it is renamed.
+    fn level_name(&self, entry: &Entry, dir: &Path, decor: &Decoration, cx: &Context<Self>) -> Div {
+        let rename = self
+            .renaming
+            .as_ref()
+            .filter(|r| r.name == entry.name && r.level.as_deref() == Some(dir))
+            .map(|r| (r.input.clone(), r.problem));
+        let cell = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(theme::s_6());
+        if rename.is_some() {
+            cell.child(name_cell(
+                entry,
+                rename,
+                decor.name_text(),
+                RenamePlace::Row,
+                None,
+                rename_box_h(self.row_height()),
+                None,
+            ))
+        } else {
+            cell.child(div().min_w_0().truncate().child(decor.name_text()))
+                .children(Self::row_tags(decor, false, cx))
+        }
     }
 
     /// Rows of the drives (#523), `level`'s column: like folder rows, with the sidebar's drive

@@ -1091,38 +1091,12 @@ impl PreviewPane {
         select: &TextSelect,
     ) -> AnyElement {
         match &preview.body {
-            // Placed here as on Quick Look's stage, a small picture at its own size (#2559); GPUI
-            // sizes by the image's own ratio and portrait photos overflow.
             PreviewBody::Image {
                 image,
                 width,
                 height,
                 ..
-            } => {
-                let area = Bounds::new(Point::default(), frame);
-                let shown = shown_rect(area, *width, *height, scale);
-                let fitted = shown == fit_rect(area, *width, *height);
-                div()
-                    .relative()
-                    .size_full()
-                    .child(
-                        div()
-                            .debug_selector(|| "preview-picture".to_owned())
-                            .absolute()
-                            .left(shown.origin.x)
-                            .top(shown.origin.y)
-                            .w(shown.size.width)
-                            .h(shown.size.height)
-                            .child(
-                                img(Arc::clone(image))
-                                    .size_full()
-                                    .object_fit(ObjectFit::Contain)
-                                    // An icon would lose its corners.
-                                    .when(fitted, |picture| picture.rounded(theme::r_8())),
-                            ),
-                    )
-                    .into_any_element()
-            }
+            } => picture_body(image, (*width, *height), frame, scale),
             PreviewBody::Pdf(view) => img(Arc::clone(&view.render.image))
                 .size_full()
                 .object_fit(ObjectFit::Contain)
@@ -2096,6 +2070,40 @@ pub(super) fn archive_summary(listing: &ArchiveListing) -> String {
         text.push_str(&t!("preview.archive_partial"));
     }
     text
+}
+
+/// A picture of `width` by `height` pixels in a frame of size `frame`. Placed here as on Quick
+/// Look's stage, a small picture at its own size (#2559); GPUI sizes by the image's own ratio and
+/// portrait photos overflow.
+fn picture_body(
+    image: &Arc<gpui::RenderImage>,
+    (width, height): (u32, u32),
+    frame: gpui::Size<Pixels>,
+    scale: f32,
+) -> AnyElement {
+    let area = Bounds::new(Point::default(), frame);
+    let shown = shown_rect(area, width, height, scale);
+    let fitted = shown == fit_rect(area, width, height);
+    div()
+        .relative()
+        .size_full()
+        .child(
+            div()
+                .debug_selector(|| "preview-picture".to_owned())
+                .absolute()
+                .left(shown.origin.x)
+                .top(shown.origin.y)
+                .w(shown.size.width)
+                .h(shown.size.height)
+                .child(
+                    img(Arc::clone(image))
+                        .size_full()
+                        .object_fit(ObjectFit::Contain)
+                        // An icon would lose its corners.
+                        .when(fitted, |picture| picture.rounded(theme::r_8())),
+                ),
+        )
+        .into_any_element()
 }
 
 /// Loading: draw nothing for the first moment (most loads finish by then), then a few pulsing gray

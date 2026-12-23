@@ -455,7 +455,9 @@ pub(crate) static COMMANDS: &[Command] = &[
     command!(
         "properties",
         LIST,
-        ["alt-enter"],
+        // The right Alt is AltGr on many keyboards, which presses Ctrl as well: File Explorer opens
+        // Properties with it too.
+        ["alt-enter", "ctrl-alt-enter"],
         crate::explorer::ShowProperties
     ),
     command!(
