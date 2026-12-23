@@ -359,9 +359,7 @@ fn places_are_named_in_the_new_language(cx: &mut TestAppContext) {
     let shell = Arc::new(FakeShell::default());
     let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\d");
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
-    let store = cx
-        .cx
-        .update(|cx| crate::settings::SettingsStore::global(cx));
+    let store = cx.cx.update(crate::settings::SettingsStore::global);
     cx.cx
         .update(|cx| crate::follow_settings::follow_language_setting(&store, cx));
     cx.run_until_parked();

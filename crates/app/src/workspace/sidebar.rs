@@ -1052,6 +1052,22 @@ impl Root {
     }
 }
 
+/// What a dragged tab is drawn with: the icon of the page it shows (Home, Settings), else what
+/// [`folder_or_root`] draws.
+pub(super) fn page_or_root(page: Option<Icon>, root: Option<&Root>) -> AnyElement {
+    page.map_or_else(|| folder_or_root(root), page_visual)
+}
+
+/// A page's icon as its tab has it.
+pub(super) fn page_visual(icon: Icon) -> AnyElement {
+    gpui::svg()
+        .path(icon.path())
+        .size(theme::icon())
+        .flex_none()
+        .text_color(theme::text_muted())
+        .into_any_element()
+}
+
 /// The icon of the root or the known folder a folder is, or of an ordinary folder.
 pub(super) fn folder_or_root(root: Option<&Root>) -> AnyElement {
     match root {
