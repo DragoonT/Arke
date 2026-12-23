@@ -367,6 +367,22 @@ fn hand_to_explorer(target: &str) {
     }
 }
 
+/// Once the resident Arke has `path` to show: a print server goes to File Explorer too (#2142),
+/// as from Arke's COM class (`folder_com.rs`). Asked on a thread of its own, as this one is
+/// marked as the UI thread.
+#[cfg(windows)]
+fn hand_over_print_server(path: &Path) {
+    let asked = std::thread::scope(|scope| {
+        let ask = || arke_core::net::printers_only(&platform::sys::SystemNetProbe, path);
+        scope.spawn(ask).join()
+    });
+    if asked.unwrap_or(false)
+        && let Some(server) = path.to_str()
+    {
+        hand_to_explorer(server);
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "Startup order (args, handoff to the resident process, window, settings-driven pieces) reads best top to bottom in one place"
@@ -513,6 +529,10 @@ fn app_main(mut args: Args) {
         };
         match hand_off(&request) {
             HandOff::Done => {
+                #[cfg(windows)]
+                if let Some(server) = args.path.as_deref() {
+                    hand_over_print_server(server);
+                }
                 // A "Show in folder" caller may still be selecting: stay until the stand-in
                 // shell window is done.
                 if let Some(linger) = linger {
