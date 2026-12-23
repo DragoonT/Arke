@@ -1488,6 +1488,13 @@ impl MenuIcon {
     }
 }
 
+/// The same image; the copy is made of it.
+impl PartialEq for MenuIcon {
+    fn eq(&self, other: &Self) -> bool {
+        self.image == other.image
+    }
+}
+
 /// `image` redrawn in the dark theme's text color, keeping each pixel's alpha, if it is a dark
 /// monochrome glyph.
 fn recolored(image: &RenderImage) -> Option<Arc<RenderImage>> {

@@ -18,11 +18,12 @@ use std::time::Duration;
 use gpui::RenderImage;
 use parking_lot::Mutex;
 
+use crate::media::MenuIcon;
 use crate::shell::Access;
 
 #[derive(Clone, Default)]
 struct Look {
-    icon: Option<Arc<RenderImage>>,
+    icon: Option<MenuIcon>,
     submenu: bool,
     access: Option<Access>,
 }
@@ -41,7 +42,7 @@ const MAX_SIDE: u16 = 256;
 const SAVE_AFTER: Duration = Duration::from_secs(2);
 
 /// The icon pinned row `key` last had.
-pub(crate) fn icon(key: &str) -> Option<Arc<RenderImage>> {
+pub(crate) fn icon(key: &str) -> Option<MenuIcon> {
     LOOKS.lock().get(key).and_then(|l| l.icon.clone())
 }
 
@@ -69,7 +70,7 @@ pub(crate) fn remember_access(key: &str, access: Option<Access>) {
 
 /// Notes how pinned row `key` looks now (an icon left out keeps the one it had); saved a moment
 /// later when that changed anything.
-pub(crate) fn remember(key: &str, icon: Option<&Arc<RenderImage>>, submenu: bool) {
+pub(crate) fn remember(key: &str, icon: Option<&MenuIcon>, submenu: bool) {
     if note(&mut LOOKS.lock(), key, icon, submenu) {
         save_soon();
     }
@@ -86,7 +87,7 @@ pub(crate) fn forget(key: &str) {
 fn note(
     looks: &mut HashMap<String, Look>,
     key: &str,
-    icon: Option<&Arc<RenderImage>>,
+    icon: Option<&MenuIcon>,
     submenu: bool,
 ) -> bool {
     if !looks.contains_key(key) {
@@ -95,12 +96,13 @@ fn note(
     let Some(look) = looks.get_mut(key) else {
         return false;
     };
-    let same_icon = icon.is_none_or(|new| look.icon.as_ref().is_some_and(|old| same(old, new)));
+    let old = look.icon.as_ref().map(MenuIcon::original);
+    let same_icon = icon.is_none_or(|new| old.is_some_and(|old| same(old, new.original())));
     if same_icon && look.submenu == submenu {
         return false;
     }
     if let Some(new) = icon.filter(|_| !same_icon) {
-        look.icon = Some(Arc::clone(new));
+        look.icon = Some(new.clone());
     }
     look.submenu = submenu;
     true
@@ -188,7 +190,7 @@ fn encode(looks: &HashMap<String, Look>) -> Vec<u8> {
         let Ok(len) = u16::try_from(key.len()) else {
             continue;
         };
-        let pixels = (look.icon.as_ref()).and_then(|icon| pixels(icon, MAX_SIDE));
+        let pixels = (look.icon.as_ref()).and_then(|icon| pixels(icon.original(), MAX_SIDE));
         out.extend_from_slice(&len.to_le_bytes());
         out.extend_from_slice(key.as_bytes());
         let flag = |on: bool, flag: u8| if on { flag } else { 0 };
@@ -233,7 +235,7 @@ fn decode(bytes: &[u8]) -> Option<Vec<(String, Look)>> {
                 return None;
             }
             let pixels = take(usize::from(w) * usize::from(h) * 4)?.to_vec();
-            picture(w, h, pixels, MAX_SIDE)
+            picture(w, h, pixels, MAX_SIDE).map(MenuIcon::new)
         };
         let access = if flags & 4 == 0 {
             None
@@ -261,9 +263,9 @@ fn decode(bytes: &[u8]) -> Option<Vec<(String, Look)>> {
 mod tests {
     use super::*;
 
-    fn image(w: u32, h: u32, fill: u8) -> Arc<RenderImage> {
+    fn image(w: u32, h: u32, fill: u8) -> MenuIcon {
         let buffer = image::RgbaImage::from_raw(w, h, vec![fill; (w * h * 4) as usize]).unwrap();
-        Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]))
+        MenuIcon::new(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
     }
 
     #[test]
@@ -296,9 +298,9 @@ mod tests {
         assert_eq!(key, "7-Zip › Add to archive");
         assert!(!look.submenu);
         assert_eq!(look.access.map(|a| (a.key, a.at)), Some(('A', Some(0))));
-        let icon = look.icon.as_ref().unwrap();
-        assert!(same(icon, &image(16, 16, 7)));
-        assert!(!same(icon, &image(16, 16, 8)));
+        let icon = look.icon.as_ref().unwrap().original();
+        assert!(same(icon, image(16, 16, 7).original()));
+        assert!(!same(icon, image(16, 16, 8).original()));
         assert_eq!(back[1].0, "Send to");
         assert!(back[1].1.submenu && back[1].1.icon.is_none());
         assert_eq!(back[1].1.access, after);

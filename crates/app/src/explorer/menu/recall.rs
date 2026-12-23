@@ -29,7 +29,6 @@
 //! there again.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rust_i18n::t;
@@ -173,7 +172,7 @@ impl Recall {
                 submenu,
                 enabled,
                 access: access.filter(|access| as_is || access.at.is_none()),
-                icon: icon.as_ref().map(|icon| Arc::clone(icon.original())),
+                icon: icon.clone(),
                 apart,
             })
         })
@@ -428,7 +427,7 @@ fn as_it_was(ix: usize, place: &Place) -> MenuEntry {
     let Place::Row(row) = place else {
         return MenuEntry::Separator;
     };
-    let icon = row.icon.clone().map(MenuIcon::new);
+    let icon = row.icon.clone();
     let pin = Some(row.text.clone());
     if row.submenu {
         return MenuEntry::Submenu {

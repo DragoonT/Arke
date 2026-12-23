@@ -1737,7 +1737,7 @@ pub(super) fn add_custom_rows(
     }
     let rows = rows.into_iter().map(|(key, name)| {
         let command = MenuCommand::Custom(key);
-        let icon = crate::menu_pin_looks::icon(key).map(crate::media::MenuIcon::new);
+        let icon = crate::menu_pin_looks::icon(key);
         MenuEntry::Item(MenuItem {
             glyph: glyph_for(command).filter(|_| icon.is_none()),
             icon,

@@ -22,7 +22,6 @@ use super::{
 };
 use crate::assets::Icon;
 use crate::explorer::{AppEvent, Explorer, spawn_thread};
-use crate::media::MenuIcon;
 use crate::settings::SettingsStore;
 use crate::shell::{MenuHandler, ShellMenu, ShellMenuEntry};
 
@@ -433,7 +432,7 @@ impl ContextMenu {
                 let icon = crate::menu_pin_looks::icon(key).or_else(|| crate::menu_rows::icon(key));
                 MenuItem {
                     access: crate::menu_pin_looks::access(key, &label),
-                    icon: icon.map(MenuIcon::new),
+                    icon,
                     ..text_row(label.into(), None, MenuCommand::MoreOptions, false)
                 }
             }
@@ -1575,8 +1574,7 @@ fn remember_pin(key: &str, entry: &MenuEntry) {
         MenuEntry::Submenu { icon, access, .. } => (icon, access, true),
         MenuEntry::Actions(_) | MenuEntry::Separator => return,
     };
-    let icon = icon.as_ref().map(MenuIcon::original);
-    crate::menu_pin_looks::remember(key, icon, submenu);
+    crate::menu_pin_looks::remember(key, icon.as_ref(), submenu);
     crate::menu_pin_looks::remember_access(key, *access);
 }
 
@@ -1599,7 +1597,7 @@ fn coming_row(key: &str, ix: usize) -> Option<MenuEntry> {
     if label.is_empty() || label.contains('…') {
         return None;
     }
-    let icon = crate::menu_pin_looks::icon(key).map(MenuIcon::new);
+    let icon = crate::menu_pin_looks::icon(key);
     let access = crate::menu_pin_looks::access(key, label);
     if pin_is_submenu(key) {
         return Some(MenuEntry::Submenu {

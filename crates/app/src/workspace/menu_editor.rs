@@ -2576,10 +2576,11 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
         let label = name.rsplit(" › ").next().unwrap_or(name).trim().to_owned();
         let pinned = s.menu_pinned.iter().any(|k| k == name);
         let name = name.to_owned();
+        let icon = crate::menu_pin_looks::icon(&name).or_else(|| crate::menu_rows::icon(&name));
         return Some(DraggedRow {
             label: label.into(),
             glyph: None,
-            image: crate::menu_pin_looks::icon(&name).or_else(|| crate::menu_rows::icon(&name)),
+            image: icon.map(|icon| icon.shown()),
             submenu: pin_is_submenu(&name) || crate::menu_rows::is_submenu(&name),
             owner: if pinned {
                 MenuOwner::Pin(name)
@@ -2604,7 +2605,7 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
     }
     if let Some(command) = crate::custom_commands::find(&s.commands, key) {
         let key = command.key();
-        let image = crate::menu_pin_looks::icon(key);
+        let image = crate::menu_pin_looks::icon(key).map(|icon| icon.shown());
         return Some(DraggedRow {
             owner: MenuOwner::Entry(key),
             label: command.name.clone().into(),
