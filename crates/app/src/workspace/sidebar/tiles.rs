@@ -25,7 +25,7 @@ use crate::explorer::{DraggedFiles, TakesDrops as _};
 use crate::settings::PinSlot;
 use crate::theme;
 use crate::workspace::pindrop::{self, PinArea, PinDrops as _};
-use crate::workspace::sidebar_keys::{Movable, NavRow};
+use crate::workspace::sidebar_keys::{Movable, NavRow, Part};
 use crate::workspace::{DraggedTab, Workspace};
 
 /// Where the places' top edge goes so it doesn't cut a row of favorite tiles in half, all in the
@@ -140,9 +140,11 @@ impl Sidebar {
         if !self.snap_tiles.replace(false) {
             return;
         }
-        // The tiles and This PC in different lists (one moved below the tabs): nothing to line up.
-        let (tiles_below, this_pc_below) = self.placed_below.get();
-        if tiles_below != this_pc_below {
+        // The tiles and that row in different lists (one moved below the tabs): nothing to line up.
+        let Some((part, here)) = self.here_row.get() else {
+            return;
+        };
+        if self.tiles_below.get() != (part == Part::Below) {
             return;
         }
         let scroll = self.tiles_scroll();
@@ -150,9 +152,7 @@ impl Sidebar {
         // `scrolling`.
         let (Some(tiles), Some(here)) = (
             scroll.bounds_for_item(self.tiles_item.get()),
-            self.here_row
-                .get()
-                .and_then(|ix| scroll.bounds_for_item(ix)),
+            scroll.bounds_for_item(here),
         ) else {
             return;
         };

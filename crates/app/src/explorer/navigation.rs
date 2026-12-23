@@ -650,7 +650,7 @@ impl Explorer {
 
     /// Folders were renamed (here, or in another program): a pane showing one, or something under
     /// it, follows to the new path, and so do its Back and Forward entries.
-    /// A folder that was deleted sends no such notice and keeps today's error page.
+    /// A folder that was deleted sends another notice ([`Self::relist_if_gone`]).
     pub(crate) fn follow_renames(
         &mut self,
         renames: &crate::workspace::Renames,
@@ -673,9 +673,7 @@ impl Explorer {
         self.go_to(arke_core::site::canonical(new), kind, select, cx);
     }
 
-    /// The drive this pane was on is gone: opens `home` with nothing of the old folder left, no
-    /// way back to it in the history.
-    /// An operation took `gone` away (deleted, or moved elsewhere): if this pane shows one of them
+    /// An operation, here or in another program, took `gone` away (deleted, or moved elsewhere): if this pane shows one of them
     /// or a folder inside one, it lists its folder again, which finds it gone and goes up to the
     /// nearest folder still there (`Self::ask_if_gone`). Its own watcher can't say: on Windows it
     /// stops with an error when the folder it watches is deleted.
@@ -688,6 +686,8 @@ impl Explorer {
         }
     }
 
+    /// The drive this pane was on is gone: opens `home` with nothing of the old folder left, no
+    /// way back to it in the history.
     pub(crate) fn leave_removed_drive(&mut self, home: PathBuf, cx: &mut Context<Self>) {
         self.navigate_unlocked(home, NavKind::New, cx);
         if let Some(pending) = self.pending.as_mut() {

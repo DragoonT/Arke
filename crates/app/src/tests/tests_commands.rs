@@ -500,6 +500,47 @@ fn the_cross_clears_a_key_and_reset_brings_it_back(cx: &mut TestAppContext) {
     assert_eq!(go_up_keys(cx), default);
 }
 
+/// Another keyboard layout binds every key again, the user's own among them: a cleared key stays
+/// cleared and a changed one changed. (The test platform has one layout, so this calls what a
+/// change of layout calls.)
+#[gpui::test]
+fn another_keyboard_layout_binds_the_same_keys_again(cx: &mut TestAppContext) {
+    let (_ws, cx) = start(cx);
+    let changed = Overrides::from([
+        ("go_up".to_owned(), Vec::new()),
+        ("refresh".to_owned(), vec!["ctrl-alt-j".to_owned()]),
+    ]);
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.shortcuts = changed, cx);
+        });
+    });
+    cx.run_until_parked();
+    let bound = |cx: &mut VisualTestContext| -> Vec<(String, String)> {
+        cx.update(|_, cx| {
+            let map = cx.key_bindings();
+            let map = map.borrow();
+            map.bindings()
+                .map(|b| {
+                    let key = b.keystrokes()[0].unparse(gpui::OperatingSystem::Windows);
+                    (b.action().name().to_owned(), key)
+                })
+                .collect()
+        })
+    };
+    let before = bound(cx);
+    assert!(before.iter().any(|(_, key)| key == "ctrl-alt-j"));
+    assert!(before.iter().any(|(_, key)| key == "ctrl-shift-6"));
+
+    // As if the layout they were loaded with were gone.
+    cx.update(|_, cx| {
+        cx.clear_key_bindings();
+        crate::commands::rebind(cx);
+    });
+    assert_eq!(bound(cx), before);
+    assert_eq!(go_up_keys(cx), 0, "a key taken away stays away");
+}
+
 /// #508: Space opening Quick Look is the key of a command in the list, so clearing it turns the
 /// key off, and Reset brings it back.
 #[gpui::test]

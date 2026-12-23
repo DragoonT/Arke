@@ -25,7 +25,7 @@ use rust_i18n::t;
 
 use super::Workspace;
 use super::sidebar::{Sidebar, SidebarAction, section_menu};
-use super::sidebar_keys::{NavRow, Part};
+use super::sidebar_keys::NavRow;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::{DragPreview, DraggedFiles, ShelfDrag, TakesDrops as _};
@@ -338,11 +338,7 @@ impl Sidebar {
         if !self.shelf_open {
             return out;
         }
-        let list = if self.keys.part() == Part::Below {
-            &self.places_below_scroll
-        } else {
-            &self.places_scroll
-        };
+        let list = self.list_scroll(self.keys.part());
         let room = card::Room::List(list.bounds().size.height);
         let card = self.shelf_card(room, cx).into_any_element();
         match self.cue_progress(&self.shelf_cue) {

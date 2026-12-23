@@ -988,6 +988,16 @@ impl Global for Applied {}
 pub(crate) fn init(store: &Entity<SettingsStore>, cx: &mut App) {
     apply(store, cx);
     cx.observe(store, |store, cx| apply(&store, cx)).detach();
+    cx.on_keyboard_layout_change(rebind).detach();
+}
+
+/// Another keyboard layout: the same keys bound again. Shift with a digit types another character
+/// there (Shift+6 is `^` on an English keyboard and `:` on a Russian one), and a binding keeps the
+/// character of the layout it was loaded with.
+pub(crate) fn rebind(cx: &mut App) {
+    if let Some(overrides) = cx.try_global::<Applied>().map(|a| a.0.clone()) {
+        rebuild(&overrides, cx);
+    }
 }
 
 fn apply(store: &Entity<SettingsStore>, cx: &mut App) {
