@@ -144,8 +144,10 @@ unsafe extern "system" fn notice<T: Send>(
     _size: u32,
 ) -> u32 {
     let custom = (action == CM_NOTIFY_ACTION_DEVICECUSTOMEVENT && !data.is_null())
-        // SAFETY: Windows passes the event's data, which for this action is a device handle's.
-        .then(|| unsafe { (*data).u.DeviceHandle.EventGuid });
+        // SAFETY: checked for null; Windows passes the event's data, valid during the call.
+        .then(|| unsafe { &*data })
+        // SAFETY: for this action the data is a device handle's.
+        .map(|data| unsafe { data.u.DeviceHandle.EventGuid });
     if wants_it(action, custom) {
         // SAFETY: the pointer given to `register`, valid until the registration is gone.
         unsafe { &*context.cast::<Shared<T>>() }.let_go();
