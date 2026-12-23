@@ -1407,7 +1407,7 @@ impl Workspace {
         self.list_tree_node(path, true, cx);
     }
 
-    /// An operation took `gone` away: every pane showing one of them, or a folder inside one, in
+    /// An operation, here or in another program, took `gone` away: every pane showing one of them, or a folder inside one, in
     /// any tab, lists its folder again and so goes up to the nearest folder still there.
     pub(crate) fn relist_gone_folders(&mut self, gone: &[PathBuf], cx: &mut Context<Self>) {
         let views: Vec<_> = self

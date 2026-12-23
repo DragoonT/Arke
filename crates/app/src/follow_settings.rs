@@ -57,6 +57,9 @@ pub(crate) fn follow_drive_removals(cx: &mut App, services: &Services) {
                 platform::DriveEvent::Renamed { from, to } => {
                     cx.update(|cx| workspace::follow_rename_everywhere(&from, &to, cx));
                 }
+                platform::DriveEvent::FolderGone(folder) => {
+                    cx.update(|cx| workspace::folder_gone_everywhere(folder, cx));
+                }
             }
         }
     })
