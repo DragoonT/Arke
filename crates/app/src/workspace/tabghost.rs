@@ -194,19 +194,19 @@ impl Workspace {
             .into()
     }
 
-    /// The drive or server a tab's active side is on, if it is on one.
+    /// The drive, server or known folder a tab's active side is on, if it is on one.
     fn dragged_tab_root(&self, ix: usize, cx: &App) -> Option<Root> {
         let view = self.tabs.get(ix)?.view();
         if self.page_title(view.entity_id()).is_some() {
             return None;
         }
-        let places = &self.active_view().read(cx).places;
-        Root::of(view.read(cx).display_path()?, places)
+        let active = self.active_view().read(cx);
+        Root::of(view.read(cx).display_path()?, &active.places, &active.known)
     }
 }
 
 /// The dragged tab as drawn beside the pointer: like the drag image inside the window (`root`: the
-/// drive or server it is on), with what letting go there does under it.
+/// drive, server or known folder it is on), with what letting go there does under it.
 fn ghost_chip(title: SharedString, root: Option<&Root>, hint: SharedString) -> AnyElement {
     div()
         .flex()

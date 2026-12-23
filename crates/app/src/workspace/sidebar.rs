@@ -383,7 +383,8 @@ pub(super) struct TabRow {
     pub(super) titles: Vec<SharedString>,
     /// The icon of each pane that is on an archive opened as a folder, by the order of `titles`.
     pub(super) archives: Vec<Option<String>>,
-    /// The drive or server each pane is on; `None` in any other folder and under a page.
+    /// The drive, server or known folder (Downloads...) each pane is on; `None` in any other
+    /// folder and under a page.
     pub(super) roots: Vec<Option<Root>>,
     /// Each pane's folder, whose own icon the tab shows (#1176); `None` under a page.
     pub(super) folders: Vec<Option<PathBuf>>,
@@ -409,7 +410,7 @@ impl TabRow {
     }
 
     /// What the folder of pane `pane` is drawn as: a folder, an archive opened as one, with the
-    /// icon its file has in the list, or a drive or a server, with the sidebar's.
+    /// icon its file has in the list, or a drive, a server or a known folder, with the sidebar's.
     pub(super) fn folder_icon(&self, pane: usize) -> AnyElement {
         match self.archives.get(pane) {
             Some(Some(ext)) => crate::assets::archive_visual(ext, theme::icon()),
@@ -417,7 +418,7 @@ impl TabRow {
         }
     }
 
-    /// The drive or server pane `pane` is on.
+    /// The drive, server or known folder pane `pane` is on.
     pub(super) fn root(&self, pane: usize) -> Option<&Root> {
         self.roots.get(pane)?.as_ref()
     }
@@ -1013,8 +1014,9 @@ pub(crate) fn root_icon(path: &Path, places: &[Place]) -> Option<Icon> {
     (path.has_root() && path.parent().is_none()).then_some(Icon::Drive)
 }
 
-/// A drive, a phone, a distribution or a server, for showing where something is: its icon and what
-/// tells it apart from the others ([`crate::assets::place_visual`]).
+/// A drive, a phone, a distribution or a server, or one of the user's own folders (Downloads...),
+/// for showing where something is: its icon and what tells it apart from the others
+/// ([`crate::assets::place_visual`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Root {
     icon: Icon,
@@ -1022,16 +1024,22 @@ pub(super) struct Root {
 }
 
 impl Root {
-    /// `path` if it is one ([`root_icon`]).
-    pub(super) fn of(path: &Path, places: &[Place]) -> Option<Self> {
+    /// `path` if it is one: a root ([`root_icon`]), or a folder `known` has, wherever it was moved
+    /// to, with the icon it has in the sidebar (#2622).
+    pub(super) fn of(
+        path: &Path,
+        places: &[Place],
+        known: &crate::known_places::KnownMap,
+    ) -> Option<Self> {
+        let icon = root_icon(path, places).or_else(|| known.kind_of(path).map(known_icon))?;
         Some(Self {
-            icon: root_icon(path, places)?,
+            icon,
             path: path.to_path_buf(),
         })
     }
 }
 
-/// The icon of the root a folder is known to be, or of an ordinary folder.
+/// The icon of the root or the known folder a folder is, or of an ordinary folder.
 pub(super) fn folder_or_root(root: Option<&Root>) -> AnyElement {
     match root {
         Some(Root { icon, path }) => {
@@ -1156,7 +1164,9 @@ impl Workspace {
     /// the active pane, the tabs. The sidebar redraws only when it changed.
     pub(super) fn sidebar_props(&self, cx: &mut App) -> SidebarProps {
         let mut rows = Vec::with_capacity(self.tabs.len());
-        let places = std::sync::Arc::clone(&self.active_view().read(cx).places);
+        let active = self.active_view().read(cx);
+        let places = std::sync::Arc::clone(&active.places);
+        let known = std::sync::Arc::clone(&active.known);
         for (ix, tab) in self.tabs.iter().enumerate() {
             // Tabs showing Home, Settings or the Recycle Bin use that page's name and icon.
             let pages = self.pane_pages(tab);
@@ -1198,7 +1208,7 @@ impl Workspace {
                     .map(|(p, page)| {
                         let folder = p.view.read(cx).display_path();
                         let folder = folder.filter(|_| page.is_none());
-                        folder.and_then(|path| Root::of(path, &places))
+                        folder.and_then(|path| Root::of(path, &places, &known))
                     })
                     .collect(),
                 folders: tab
@@ -1483,6 +1493,37 @@ mod tab_row_tests {
             ("https://nas/", Some(Icon::NetDrive)),
         ] {
             assert_eq!(root_icon(Path::new(path), &places), icon, "{path}");
+        }
+    }
+
+    /// A tab on Downloads has the sidebar's icon for it, where Windows made the folder and where
+    /// the user moved it (#2622); the folder left behind, and one in Downloads, are ordinary ones.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn a_known_folder_has_its_sidebar_icon_wherever_it_is() {
+        let places = |downloads: &str| -> Vec<Place> {
+            [
+                (r"C:\Users\me", KnownFolder::Profile),
+                (downloads, KnownFolder::Downloads),
+            ]
+            .into_iter()
+            .map(|(path, kind)| Place {
+                label: String::new(),
+                path: path.into(),
+                kind: PlaceKind::Folder(kind),
+            })
+            .collect()
+        };
+        let default = r"C:\Users\me\Downloads";
+        for at in [default, r"D:\Mine\Downloads"] {
+            let places = places(at);
+            let known = crate::known_places::KnownMap::of(&places);
+            let icon = |path: &str| Root::of(Path::new(path), &places, &known).map(|r| r.icon);
+            assert_eq!(icon(at), Some(Icon::KfDownload), "{at}");
+            assert_eq!(icon(&format!(r"{at}\new")), None, "{at}");
+            if at != default {
+                assert_eq!(icon(default), None);
+            }
         }
     }
 
