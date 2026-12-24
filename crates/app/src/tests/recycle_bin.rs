@@ -674,6 +674,24 @@ fn the_bins_columns_can_be_resized(cx: &mut TestAppContext) {
     cx.update(|_, cx| crate::prefs::set_width(Col::Location, None, cx));
 }
 
+/// #2752: the bin's sizes are written as large as its dates and its locations.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_bins_sizes_are_as_large_as_its_dates(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    let (_ws, cx) = open_recycle_page(cx, &shell, &["a.txt"]);
+    // Wide enough for the Original location column.
+    cx.simulate_resize(gpui::size(gpui::px(1600.), gpui::px(900.)));
+    wait_screen(cx, "the Original location", |cx| {
+        cx.update(|window, _| window.refresh());
+        cx.debug_bounds("recycle-from-0").is_some()
+    });
+    // No cell is given a height: each is its line of text.
+    let mut line = |cell| cx.debug_bounds(cell).expect("drawn").size.height;
+    let date = line("recycle-deleted-0");
+    assert_eq!([line("recycle-size-0"), line("recycle-from-0")], [date; 2]);
+}
+
 /// Dragged as far left as it goes, in a window whose width isn't a whole number of pixels too, the
 /// Original location column stays, and so does its divider; made wide in a big window it is cut to
 /// the room a smaller one has. Both ways it can be dragged narrower again (#2669).

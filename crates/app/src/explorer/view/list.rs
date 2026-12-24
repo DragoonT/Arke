@@ -1787,8 +1787,6 @@ impl Explorer {
         let rel = Arc::clone(rel);
         location_box(crate::prefs::width(crate::prefs::Col::Location))
             .debug_selector(move || format!("location:{rel}"))
-            .text_size(theme::fs_12())
-            .text_color(theme::text_muted())
             .cursor_pointer()
             .hover(|s| s.text_color(theme::text()).underline())
             .on_mouse_down(

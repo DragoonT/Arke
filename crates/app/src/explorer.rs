@@ -187,6 +187,7 @@ pub(crate) use view::cells::RENAME_MAX_LINES;
 pub(crate) use view::cells::date_cell;
 pub(crate) use view::cells::location_box;
 pub(crate) use view::cells::shown_file_name;
+pub(crate) use view::cells::size_box;
 pub(crate) use view::cells::{
     arke_icon, entry_icon, entry_visual, file_icon, kind_icon, known_folder_icon, path_icon,
     system_icon, typed_icon,

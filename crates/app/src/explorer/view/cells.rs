@@ -800,6 +800,8 @@ pub(crate) fn location_box(width: Pixels) -> gpui::Div {
         .overflow_hidden()
         .whitespace_nowrap()
         .text_ellipsis_middle()
+        .text_size(theme::fs_12())
+        .text_color(theme::text_muted())
 }
 
 /// Where a search hit is, as its Location column shows it. `base` is the folder searched when
@@ -816,6 +818,18 @@ pub(in crate::explorer) fn hit_location(base: Option<&Path>, hit: &arke_core::Se
     }
 }
 
+/// The Size column's cell without its text, `width` wide: at its right edge, in the other detail
+/// columns' size (#2752).
+pub(crate) fn size_box(width: Pixels) -> gpui::Div {
+    div()
+        .w(width)
+        .flex_none()
+        .flex()
+        .justify_end()
+        .text_size(theme::fs_12())
+        .text_color(theme::text_muted())
+}
+
 /// The Size column's cell, `width` wide (the folder's own column, or the app-wide one).
 pub(in crate::explorer) fn size_cell(
     entry: &Entry,
@@ -823,17 +837,9 @@ pub(in crate::explorer) fn size_cell(
     width: gpui::Pixels,
 ) -> impl IntoElement {
     let (text, subtle) = size_text(entry, folder);
-    div()
+    size_box(width)
         .debug_selector(|| format!("size:{}:{text}", entry.name))
-        .w(width)
-        .flex_none()
-        .flex()
-        .justify_end()
-        .text_color(if subtle {
-            theme::text_subtle()
-        } else {
-            theme::text_muted()
-        })
+        .when(subtle, |d| d.text_color(theme::text_subtle()))
         .child(text)
 }
 

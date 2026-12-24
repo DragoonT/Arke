@@ -2806,22 +2806,19 @@ impl RecycleBin {
                             // A long path loses its middle, as search results' Location does
                             // (#625): the drive stays, and so does the folder it was in (#1218).
                             crate::explorer::location_box(width)
-                                .text_color(theme::text_muted())
+                                .debug_selector(move || format!("recycle-from-{ix}"))
                                 .child(SharedString::from(item.from.display().to_string())),
                         )
                     })
                     .child(
                         // The file list's date cell: one line, ending in "…" when the column is
                         // narrower than the date (#1304: it wrapped to two lines).
-                        crate::explorer::date_cell(deleted.into(), crate::prefs::modified_width()),
+                        crate::explorer::date_cell(deleted.into(), crate::prefs::modified_width())
+                            .debug_selector(move || format!("recycle-deleted-{ix}")),
                     )
                     .child(
-                        div()
-                            .w(crate::prefs::size_width())
-                            .flex_none()
-                            .flex()
-                            .justify_end()
-                            .text_color(theme::text_muted())
+                        crate::explorer::size_box(crate::prefs::size_width())
+                            .debug_selector(move || format!("recycle-size-{ix}"))
                             .child(size),
                     );
                 Some(
