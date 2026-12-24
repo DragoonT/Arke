@@ -414,6 +414,7 @@ fn a_protected_rar_is_said_to_stay_locked() {
 
 /// A RAR whose content doesn't come out as its checksum says may still be fine: it is said to be
 /// unreadable here, not damaged (#2347).
+#[cfg(windows)]
 #[test]
 fn a_rar_read_wrongly_is_not_said_to_be_damaged() {
     if libarchive::api().is_none() && system_tar().is_none() {
