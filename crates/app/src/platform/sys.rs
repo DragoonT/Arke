@@ -71,6 +71,12 @@ pub(crate) use super::windows::text::{
     resolve_indirect as resolve_indirect_string,
 };
 
+// The encoding of the system's language, for bytes that say none (`None`: UTF-8, or not known)
+#[cfg(not(windows))]
+pub(crate) use super::port::sys::ansi_encoding;
+#[cfg(windows)]
+pub(crate) use super::windows::text::ansi_encoding;
+
 // Locale
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{

@@ -11,8 +11,9 @@
 //! a router announces its private one, and a hostile one could name a third host).
 //!
 //! Folders are read with MLSD when the server has it (FEAT), else LIST in the Unix and the DOS
-//! layouts ([`listing`]). Names are UTF-8 when valid, else GBK, and are written back the way they
-//! were read ([`Session::wire`]).
+//! layouts ([`listing`]). Names are UTF-8 when valid, else in the encoding of the system's
+//! language or GBK ([`choose_encoding`]), and are written back the way they were read
+//! ([`Session::wire`]).
 //!
 //! What a server says never reaches a command or a path unchecked: names with a CR, LF, NUL, `/` or
 //! `\` are left out of listings, a path with `..` is refused, and replies and listings are read
@@ -23,11 +24,12 @@ mod listing;
 
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use arke_core::{Entry, EntryKind};
+use encoding_rs::Encoding;
 use parking_lot::Mutex;
 
 use self::listing::{Item, Kind};
@@ -322,31 +324,54 @@ fn is_plain(name: &str) -> bool {
     crate::hub::plain_name(name) && !name.contains(['\r', '\n'])
 }
 
-/// A name as the server sent it: UTF-8 when it is, else GBK; whether it was GBK says so.
-fn decode_name(bytes: &[u8]) -> (String, bool) {
+/// A name as the server sent it: UTF-8 when it is, else in `encoding`, else as readable as it can
+/// be.
+fn decode_name(bytes: &[u8], encoding: Option<&'static Encoding>) -> String {
     if let Ok(text) = std::str::from_utf8(bytes) {
-        return (text.to_owned(), false);
+        return text.to_owned();
     }
-    let (text, had_errors) = encoding_rs::GBK.decode_without_bom_handling(bytes);
-    if had_errors {
-        (lossy(bytes), false)
-    } else {
-        (text.into_owned(), true)
+    match encoding.map(|encoding| encoding.decode_without_bom_handling(bytes)) {
+        Some((text, false)) => text.into_owned(),
+        _ => lossy(bytes),
     }
 }
 
-/// An absolute path as the bytes of a command, UTF-8 or GBK. Nothing that is not a path gets
-/// through: no line end or NUL, no `..`, nothing relative (which a server would take from its own
-/// working folder, or for an option when it starts with a `-`).
-fn encode_path(path: &str, gbk: bool) -> RemoteResult<Vec<u8>> {
+/// The one of `candidates` that reads most of `names` (those that aren't UTF-8), the first of
+/// equals; `None` when none reads any. A single-byte code page takes nearly any bytes, but those
+/// it has no letter for come out as C1 controls, which is not reading them.
+fn choose_encoding(
+    names: &[&[u8]],
+    candidates: [Option<&'static Encoding>; 2],
+) -> Option<&'static Encoding> {
+    let reads = |name: &[u8], encoding: &'static Encoding| {
+        let (text, had_errors) = encoding.decode_without_bom_handling(name);
+        !had_errors && !text.chars().any(|c| matches!(c, '\u{80}'..='\u{9f}'))
+    };
+    let mut best = None;
+    let mut most = 0;
+    for encoding in candidates.into_iter().flatten() {
+        let count = names.iter().filter(|name| reads(name, encoding)).count();
+        if count > most {
+            (best, most) = (Some(encoding), count);
+        }
+    }
+    best
+}
+
+/// An absolute path as the bytes of a command, in UTF-8 or in `encoding`. Nothing that is not a
+/// path gets through: no line end or NUL, no `..`, nothing relative (which a server would take
+/// from its own working folder, or for an option when it starts with a `-`).
+fn encode_path(path: &str, encoding: Option<&'static Encoding>) -> RemoteResult<Vec<u8>> {
     if !path.starts_with('/')
         || path.split('/').any(|part| part == "..")
         || path.contains(['\r', '\n', '\0'])
     {
         return Err(RemoteError::Server("invalid characters in a name".into()));
     }
-    if gbk && !path.is_ascii() {
-        let (bytes, _, unmappable) = encoding_rs::GBK.encode(path);
+    if let Some(encoding) = encoding
+        && !path.is_ascii()
+    {
+        let (bytes, _, unmappable) = encoding.encode(path);
         if unmappable {
             return Err(RemoteError::Server(
                 "the server can't take this name in its encoding".into(),
@@ -461,6 +486,8 @@ struct Features {
     mdtm: bool,
     /// MFMT, which sets it.
     mfmt: bool,
+    /// The server says its names are GBK (some phones' servers do).
+    gbk: bool,
 }
 
 impl Features {
@@ -476,10 +503,19 @@ impl Features {
                 features.mdtm = true;
             } else if line == "MFMT" {
                 features.mfmt = true;
+            } else if line == "GBK" {
+                features.gbk = true;
             }
         }
         features
     }
+}
+
+/// What a server's connections have found out about it.
+#[derive(Default)]
+struct Learned {
+    /// The encoding of the names it has that aren't UTF-8 ([`Session::wire`]).
+    names: OnceLock<&'static Encoding>,
 }
 
 /// A signed in control connection.
@@ -496,8 +532,10 @@ pub(crate) struct Session {
     epsv: bool,
     state: State,
     last_used: Instant,
-    /// The server writes names in GBK (shared by the server's connections).
-    legacy: Arc<AtomicBool>,
+    /// The encoding of the system's language, for names that aren't UTF-8.
+    system: Option<&'static Encoding>,
+    /// Shared by the server's connections.
+    learned: Arc<Learned>,
     /// How far east of UTC the times LIST gives are, in seconds, once known ([`Self::right_times`]).
     zone: Option<i64>,
 }
@@ -517,7 +555,8 @@ impl Session {
         login: &Login,
         tuning: Tuning,
         cancel: Cancel<'_>,
-        legacy: Arc<AtomicBool>,
+        system: Option<&'static Encoding>,
+        learned: Arc<Learned>,
     ) -> RemoteResult<Self> {
         login.check()?;
         if cancel() {
@@ -546,7 +585,8 @@ impl Session {
             epsv: true,
             state: State::Ready,
             last_used: Instant::now(),
-            legacy,
+            system,
+            learned,
             zone: None,
         };
         session.sign_in(login, cancel)?;
@@ -682,11 +722,37 @@ impl Session {
     }
 
     /// `path` as the bytes to put in a command ([`encode_path`]), in the encoding the server's
-    /// names are in: GBK once a listing had names in it that weren't UTF-8, and the server was not
-    /// told to use UTF-8.
+    /// names are in: the one a listing with names that weren't UTF-8 was read with, where the
+    /// server was not told to use UTF-8.
     fn wire(&self, path: &str) -> RemoteResult<Vec<u8>> {
-        let gbk = self.legacy.load(Ordering::Relaxed) && !self.features.utf8;
-        encode_path(path, gbk)
+        let encoding = self.learned.names.get().copied();
+        encode_path(path, encoding.filter(|_| !self.features.utf8))
+    }
+
+    /// The encoding for the names of a listing that aren't UTF-8: the server's, once one was
+    /// chosen (names listed earlier were read with it), else the best of the system's and GBK,
+    /// GBK first where the server says so.
+    fn names_encoding(&self, items: &[Item]) -> Option<&'static Encoding> {
+        if let Some(known) = self.learned.names.get() {
+            return Some(*known);
+        }
+        let others: Vec<&[u8]> = items
+            .iter()
+            .map(|item| item.name.as_slice())
+            .filter(|name| std::str::from_utf8(name).is_err())
+            .collect();
+        let gbk = Some(encoding_rs::GBK);
+        let candidates = if self.features.gbk {
+            [gbk, self.system]
+        } else {
+            [self.system, gbk]
+        };
+        let chosen = choose_encoding(&others, candidates)?;
+        // A server told to use UTF-8 is sent UTF-8 still: a stray name doesn't change that.
+        if !self.features.utf8 {
+            let _ = self.learned.names.set(chosen);
+        }
+        Some(chosen)
     }
 
     /// A passive data connection to the server.
@@ -892,20 +958,20 @@ impl Session {
         let verb = if self.features.mlst { "MLSD" } else { "LIST" };
         let bytes = self.collect(cancel, verb, b"")?;
         let now = SystemTime::now();
+        let mlst = self.features.mlst;
+        let parsed: Vec<Item> = listing::lines(&bytes)
+            .filter_map(|line| {
+                if mlst {
+                    listing::parse_mlsd(line)
+                } else {
+                    listing::parse_list(line, now)
+                }
+            })
+            .collect();
+        let encoding = self.names_encoding(&parsed);
         let mut items = Vec::new();
-        for line in listing::lines(&bytes) {
-            let item = if self.features.mlst {
-                listing::parse_mlsd(line)
-            } else {
-                listing::parse_list(line, now)
-            };
-            let Some(item) = item else {
-                continue;
-            };
-            let (name, legacy) = decode_name(&item.name);
-            if legacy && !self.features.utf8 {
-                self.legacy.store(true, Ordering::Relaxed);
-            }
+        for item in parsed {
+            let name = decode_name(&item.name, encoding);
             if !is_plain(&name) {
                 log::debug!("ftp: {}: skipped an item listed as {name:?}", self.shown);
                 continue;
@@ -1217,18 +1283,20 @@ const fn folder() -> Item {
 /// it.
 pub(crate) struct Server {
     idle: Mutex<Vec<Session>>,
-    /// Names seen in GBK ([`Session::wire`]).
-    legacy: Arc<AtomicBool>,
+    learned: Arc<Learned>,
+    /// The encoding of the system's language.
+    system: Option<&'static Encoding>,
     /// A finished upload could not be renamed into place: the next ones go to their own name.
     direct: AtomicBool,
     tuning: Tuning,
 }
 
 impl Server {
-    pub(crate) fn new(tuning: Tuning) -> Self {
+    pub(crate) fn new(tuning: Tuning, system: Option<&'static Encoding>) -> Self {
         Self {
             idle: Mutex::default(),
-            legacy: Arc::default(),
+            learned: Arc::default(),
+            system,
             direct: AtomicBool::new(false),
             tuning,
         }
@@ -1248,7 +1316,8 @@ impl Server {
         loop {
             let candidate = self.idle.lock().pop();
             let Some(mut session) = candidate else {
-                let fresh = Session::connect(login, self.tuning, cancel, Arc::clone(&self.legacy))?;
+                let learned = Arc::clone(&self.learned);
+                let fresh = Session::connect(login, self.tuning, cancel, self.system, learned)?;
                 return Ok((fresh, false));
             };
             if session.last_used.elapsed() > REUSE_AFTER && !session.ping(cancel) {
@@ -1352,7 +1421,7 @@ mod tests {
         Fixture {
             root,
             _guard: guard,
-            server: Server::new(tuning),
+            server: Server::new(tuning, None),
             login,
             handle,
         }
@@ -1445,7 +1514,7 @@ mod tests {
         for arg in bad {
             assert!(command_line("RETR", arg).is_err(), "{arg:?}");
         }
-        assert_eq!(encode_path("/a/b c", false).unwrap(), b"/a/b c");
+        assert_eq!(encode_path("/a/b c", None).unwrap(), b"/a/b c");
         for bad in [
             "/a/../b",
             "/..",
@@ -1456,28 +1525,64 @@ mod tests {
             "/a\0",
             "",
         ] {
-            assert!(encode_path(bad, false).is_err(), "{bad:?}");
+            assert!(encode_path(bad, None).is_err(), "{bad:?}");
         }
         // 报告 in GBK, only where the server's names are.
+        let gbk = Some(encoding_rs::GBK);
         assert_eq!(
-            encode_path("/报告", true).unwrap(),
+            encode_path("/报告", gbk).unwrap(),
             [b'/', 0xb1, 0xa8, 0xb8, 0xe6]
         );
-        assert_eq!(encode_path("/报告", false).unwrap(), "/报告".as_bytes());
-        assert_eq!(encode_path("/abc", true).unwrap(), b"/abc");
+        assert_eq!(encode_path("/报告", None).unwrap(), "/报告".as_bytes());
+        assert_eq!(encode_path("/abc", gbk).unwrap(), b"/abc");
     }
 
     #[test]
-    fn names_are_utf8_when_valid_and_gbk_when_not() {
-        assert_eq!(decode_name("報告".as_bytes()), ("報告".to_owned(), false));
+    fn names_that_are_not_utf8_are_read_by_the_systems_encoding_or_gbk() {
+        use encoding_rs::{BIG5, GBK, WINDOWS_1251, WINDOWS_1252};
+        let gbk: &[u8] = &[0xb1, 0xa8, 0xb8, 0xe6];
+        assert_eq!(decode_name("報告".as_bytes(), Some(GBK)), "報告");
+        assert_eq!(decode_name(gbk, Some(GBK)), "报告");
+        assert_eq!(decode_name(b"plain", None), "plain");
+        assert!(!decode_name(&[0x80, 0xff, 0xfe], Some(GBK)).is_empty());
+
+        let russian = WINDOWS_1251.encode("Привет").0;
+        let chosen = |name: &[u8], system| choose_encoding(&[name], [system, Some(GBK)]);
+        assert_eq!(chosen(&russian, Some(WINDOWS_1251)), Some(WINDOWS_1251));
+        let traditional = BIG5.encode("繁體").0;
+        assert_eq!(chosen(&traditional, Some(BIG5)), Some(BIG5));
+        // No system encoding to go by, or one that has no letter for a byte: GBK.
+        assert_eq!(chosen(gbk, None), Some(GBK));
+        let lead = GBK.encode("丂").0;
+        assert_eq!(lead[0], 0x81);
+        assert_eq!(chosen(&lead, Some(WINDOWS_1252)), Some(GBK));
+        // A server that says GBK is taken at its word.
         assert_eq!(
-            decode_name(&[0xb1, 0xa8, 0xb8, 0xe6]),
-            ("报告".to_owned(), true)
+            choose_encoding(&[gbk], [Some(GBK), Some(WINDOWS_1252)]),
+            Some(GBK)
         );
-        assert_eq!(decode_name(b"plain"), ("plain".to_owned(), false));
-        // Not GBK either: kept as readable as it can be, not taken for GBK.
-        let (text, gbk) = decode_name(&[0x80, 0xff, 0xfe]);
-        assert!(!gbk && !text.is_empty());
+    }
+
+    /// Names in the code page of the system's language (#2678) are read as that and written back
+    /// as that.
+    #[test]
+    fn names_in_the_systems_code_page_are_read_and_written_back_in_it() {
+        let mut fx = fixture(
+            FtpOptions {
+                encoding: Some(encoding_rs::WINDOWS_1251),
+                ..options(ListFormat::Unix)
+            },
+            quick(),
+        );
+        fx.server = Server::new(quick(), Some(encoding_rs::WINDOWS_1251));
+        std::fs::write(fx.root.join("Привет.txt"), b"hello").unwrap();
+        assert_eq!(fx.names("/"), ["Привет.txt"]);
+        assert_eq!(fx.run(|s| s.stat("/Привет.txt", &never)).unwrap().size, 5);
+        fx.run(|s| s.rename("/Привет.txt", "/Новый.txt", &never))
+            .unwrap();
+        fx.run(|s| s.mkdir("/Папка", &never)).unwrap();
+        assert!(fx.root.join("Новый.txt").is_file());
+        assert!(fx.root.join("Папка").is_dir());
     }
 
     #[test]
@@ -1570,7 +1675,7 @@ mod tests {
         assert!(login("10.0.0.5", None, None, true).check().is_ok());
         assert!(login("127.0.0.1", None, None, false).check().is_ok());
         // Nothing is even tried: no server is there, and it still says so at once.
-        let server = Server::new(quick());
+        let server = Server::new(quick(), None);
         let started = Instant::now();
         let result = server.run(
             &login("10.0.0.5", Some("u"), Some("pw"), false),
@@ -1772,7 +1877,7 @@ mod tests {
     fn gbk_names_are_read_and_written_back_in_gbk() {
         let fx = fixture(
             FtpOptions {
-                gbk: true,
+                encoding: Some(encoding_rs::GBK),
                 ..options(ListFormat::Unix)
             },
             quick(),
@@ -1918,7 +2023,7 @@ mod tests {
             password: Some("nope".into()),
             ..clone_login(&fx.login)
         };
-        let server = Server::new(quick());
+        let server = Server::new(quick(), None);
         assert!(matches!(
             server.run(&wrong, &never, true, |s| s.list("/", &never)),
             Err(RemoteError::LoginFailed)
@@ -2191,7 +2296,7 @@ mod tests {
             password: Some("p".into()),
             allow_insecure: false,
         };
-        let result = Server::new(quick()).run(&login, &never, true, |s| s.list("/", &never));
+        let result = Server::new(quick(), None).run(&login, &never, true, |s| s.list("/", &never));
         assert!(matches!(result, Err(RemoteError::Unreachable(_))));
     }
 }

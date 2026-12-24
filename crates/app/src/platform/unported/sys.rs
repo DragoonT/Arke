@@ -90,6 +90,12 @@ pub(crate) fn search_service_user() -> Option<String> {
     None
 }
 
+/// The encoding of the system's language: not read here.
+#[cfg(not(target_os = "linux"))] // Ported: `arke_platform::linux::system`.
+pub(crate) const fn ansi_encoding() -> Option<&'static arke_remote::Encoding> {
+    None
+}
+
 /// Where remembered passwords go: nowhere here, nothing is remembered.
 pub(crate) use arke_remote::creds::NoSecrets as SystemSecrets;
 

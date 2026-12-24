@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use arke_core::remote::{RemoteUrl, Scheme};
@@ -93,6 +93,8 @@ pub struct Remotes {
     conns: Mutex<HashMap<String, Slot>>,
     /// FTP servers, by origin.
     ftp: Mutex<HashMap<String, Arc<ftp::Server>>>,
+    /// The encoding of the system's language ([`Self::set_name_encoding`]).
+    name_encoding: OnceLock<&'static encoding_rs::Encoding>,
 }
 
 async fn timed<T>(limit: Duration, fut: impl Future<Output = RemoteResult<T>>) -> RemoteResult<T> {
@@ -146,7 +148,16 @@ impl Remotes {
             redirects: Mutex::default(),
             conns: Mutex::default(),
             ftp: Mutex::default(),
+            name_encoding: OnceLock::new(),
         })
+    }
+
+    /// The encoding of the system's language (`None`: it has none but UTF-8), which an FTP
+    /// server's names that aren't UTF-8 are read in. Set before the first connection.
+    pub fn set_name_encoding(&self, encoding: Option<&'static encoding_rs::Encoding>) {
+        if let Some(encoding) = encoding {
+            let _ = self.name_encoding.set(encoding);
+        }
     }
 
     /// Runs a future on the SSH runtime from a background thread.
@@ -337,11 +348,12 @@ impl Remotes {
     }
 
     fn ftp_server(&self, url: &RemoteUrl) -> Arc<ftp::Server> {
+        let system = self.name_encoding.get().copied();
         Arc::clone(
             self.ftp
                 .lock()
                 .entry(url.origin())
-                .or_insert_with(|| Arc::new(ftp::Server::new(ftp::Tuning::default()))),
+                .or_insert_with(|| Arc::new(ftp::Server::new(ftp::Tuning::default(), system))),
         )
     }
 

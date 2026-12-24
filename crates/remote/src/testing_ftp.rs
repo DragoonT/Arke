@@ -87,8 +87,9 @@ pub struct FtpOptions {
     pub no_epsv: bool,
     /// SIZE is not implemented.
     pub no_size: bool,
-    /// Names are GBK on the wire (and UTF-8 is not offered).
-    pub gbk: bool,
+    /// Names are in this encoding on the wire (and UTF-8 is not offered); FEAT says `GBK` when
+    /// it is that.
+    pub encoding: Option<&'static encoding_rs::Encoding>,
     /// After the go-ahead of a transfer, nothing more happens on the data connection.
     pub stall_data: bool,
     /// Downloads go out slowly (4 KiB, 20 ms apart).
@@ -242,11 +243,8 @@ impl Conn<'_> {
 
     /// What the client sent as a name, as text.
     fn decode(&self, bytes: &[u8]) -> String {
-        if self.options.gbk {
-            encoding_rs::GBK
-                .decode_without_bom_handling(bytes)
-                .0
-                .into_owned()
+        if let Some(encoding) = self.options.encoding {
+            encoding.decode_without_bom_handling(bytes).0.into_owned()
         } else {
             String::from_utf8_lossy(bytes).into_owned()
         }
@@ -254,8 +252,8 @@ impl Conn<'_> {
 
     /// A name as the client is to read it.
     fn wire_name(&self, name: &str) -> Vec<u8> {
-        if self.options.gbk {
-            encoding_rs::GBK.encode(name).0.into_owned()
+        if let Some(encoding) = self.options.encoding {
+            encoding.encode(name).0.into_owned()
         } else {
             name.as_bytes().to_vec()
         }
@@ -437,8 +435,10 @@ impl Conn<'_> {
                 if self.options.format == ListFormat::Mlsd {
                     text.push_str(" MLST type*;size*;modify*;\r\n");
                 }
-                if !self.options.gbk {
+                if self.options.encoding.is_none() {
                     text.push_str(" UTF8\r\n");
+                } else if self.options.encoding == Some(encoding_rs::GBK) {
+                    text.push_str(" GBK\r\n");
                 }
                 if self.options.mdtm.is_some() {
                     text.push_str(" MDTM\r\n");
@@ -449,7 +449,7 @@ impl Conn<'_> {
                 text.push_str(" SIZE\r\n211 End");
                 self.say(&text)?;
             }
-            "OPTS" if !self.options.gbk && name.eq_ignore_ascii_case("UTF8 ON") => {
+            "OPTS" if self.options.encoding.is_none() && name.eq_ignore_ascii_case("UTF8 ON") => {
                 self.say("200 UTF8 set to on")?;
             }
             "OPTS" => self.say("501 Option not understood.")?,

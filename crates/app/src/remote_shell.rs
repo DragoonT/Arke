@@ -1188,6 +1188,7 @@ pub(crate) fn start(
         transport,
         portable: system_portable(),
     });
+    remotes.set_name_encoding(crate::platform::sys::ansi_encoding());
     phone::keep_book(&remotes);
     let mut places = Vec::new();
     for place in &store.read(cx).settings.remote_places {
