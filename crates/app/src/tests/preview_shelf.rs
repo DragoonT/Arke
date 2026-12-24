@@ -670,7 +670,20 @@ fn the_shelf_works_from_the_keyboard(cx: &mut TestAppContext) {
     wait_until(cx, &view, "dest", loaded(r"C:\dest"));
     cx.dispatch_action(ShelfCopyHere);
     wait_shell("copy", || shell.ops().len() == 1);
-    cx.run_until_parked();
+    wait_until(cx, &view, "copied", |v| v.running.count() == 0);
+    // However short, that it is done is said, and of what (the fake shell counts no items).
+    for _ in 0..3 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    let screen = super::screen::Screen::read(cx);
+    let said = screen.labels("Status");
+    let done = t!("ops.state_done_other", count = 0, time = "").into_owned();
+    let done = done.trim_end_matches([' ', '·']);
+    assert!(
+        said.iter().any(|s| s.contains("a.txt") && s.contains(done)),
+        "{said:?}"
+    );
 
     // On a page there is no folder to copy into, and no notice to say it in.
     cx.dispatch_action(OpenSettings);

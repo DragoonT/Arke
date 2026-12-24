@@ -392,6 +392,49 @@ fn virtual_files_on_the_clipboard_are_pasted(cx: &mut TestAppContext) {
     assert_eq!(told, [copy, copy]);
 }
 
+/// #1705: files described without sizes, a copy cable's, are written into the folder pasted into
+/// and nowhere before: the cable's program looks for where they are made, and brings the real
+/// files there. With a name taken there, they go through a folder of Arke's own, and it asks.
+#[gpui::test]
+fn virtual_files_without_sizes_are_pasted_in_place(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().to_path_buf();
+    let fs = FakeFs::new();
+    fs.insert_dir(&dest, vec![]);
+    let shell = Arc::new(FakeShell::default());
+    let path = dest.to_string_lossy().into_owned();
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), &path);
+    wait_until(cx, &view, "load", loaded(&path));
+    cx.run_until_parked();
+
+    let offer = || {
+        let source = FakeSource::new(vec![
+            FakeItem::folder("Temporary"),
+            FakeItem::of_unknown_size(r"Temporary\mark", b"0123456789"),
+        ]);
+        *shell.virtual_clipboard.lock() = Some(FakeClipboardData(source.data()));
+    };
+    offer();
+    cx.simulate_keystrokes("ctrl-v");
+    let mark = dest.join("Temporary").join("mark");
+    wait_until(cx, &view, "paste done", |v| {
+        v.running.count() == 0 && mark.is_file()
+    });
+    assert_eq!(std::fs::read(&mark).unwrap(), b"0123456789");
+    assert!(shell.ops().is_empty(), "nothing moved: {:?}", shell.ops());
+    let undo =
+        cx.update(|_, cx| crate::explorer::UndoHistory::last(cx).map(|last| last.undo.clone()));
+    assert_eq!(undo, Some(Undo::Remove(vec![dest.join("Temporary")])));
+
+    // Taken now: moved in like any other virtual files.
+    offer();
+    cx.simulate_keystrokes("ctrl-v");
+    wait_until(cx, &view, "moved in", |v| {
+        v.running.count() == 0 && !shell.ops().is_empty()
+    });
+    assert!(matches!(shell.ops().as_slice(), [FileOp::Move { .. }]));
+}
+
 /// Files listed on disk (`CF_HDROP`) paste the way they always did, even when virtual files
 /// are offered too.
 #[gpui::test]

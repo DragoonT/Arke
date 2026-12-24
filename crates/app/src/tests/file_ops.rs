@@ -275,6 +275,52 @@ fn paste_shortcut_makes_shortcuts_to_the_files_on_the_clipboard(cx: &mut TestApp
     assert!(shell.clipboard().is_some(), "still cut");
 }
 
+/// Of two items cut, one can't be moved: it alone is still cut, so pasting again moves it instead
+/// of failing on the one that is gone (#2703).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn what_a_paste_could_not_move_stays_cut(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\a", vec![file("a.txt", 1), file("b.exe", 1)]);
+    fs.insert_dir(r"C:\b", Vec::new());
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\a");
+    wait_until(cx, &view, "load", loaded(r"C:\a"));
+    cx.simulate_keystrokes("ctrl-a ctrl-x");
+    wait_shell_in(cx, "cut", || shell.clipboard().is_some());
+    cx.run_until_parked();
+    let marks = |cx: &mut VisualTestContext| {
+        let names = [Arc::from("a.txt"), Arc::from("b.exe")];
+        view.update(cx, |v, cx| v.cut_flags_in(Path::new(r"C:\a"), &names, cx))
+    };
+    assert_eq!(marks(cx), [true, true]);
+    let running = PathBuf::from(r"C:\a\b.exe");
+    shell.deny_settled.lock().push(running.clone());
+    let gate = {
+        let (open, gate) = flume::bounded(1);
+        *shell.op_gate.lock() = Some(gate);
+        open
+    };
+    view.update(cx, |v, cx| {
+        v.navigate(PathBuf::from(r"C:\b"), NavKind::New, cx);
+    });
+    wait_until(cx, &view, "there", loaded(r"C:\b"));
+    cx.simulate_keystrokes("ctrl-v");
+    wait_shell_in(cx, "under way", || !shell.settled.lock().is_empty());
+    fs.remove(Path::new(r"C:\a"), "a.txt");
+    gate.send(()).unwrap();
+    wait_until(cx, &view, "refused", |v| v.running.count() == 0);
+    cx.run_until_parked();
+    assert_eq!(
+        shell.clipboard(),
+        Some(ClipboardFiles {
+            paths: vec![running],
+            cut: true,
+        })
+    );
+    assert_eq!(marks(cx), [false, true], "drawn as cut still");
+}
+
 /// A folder isn't pasted into itself or a folder inside it, cut or copied, as a drop there isn't
 /// offered: nothing is handed to the copy engine, the error says why, and what was cut is still
 /// on the clipboard for another folder.

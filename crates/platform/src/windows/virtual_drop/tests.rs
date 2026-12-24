@@ -98,6 +98,14 @@ impl FakeItem {
         }
     }
 
+    /// A file whose size isn't described.
+    pub fn of_unknown_size(name: &str, bytes: &[u8]) -> Self {
+        Self {
+            size: None,
+            ..Self::memory(name, bytes)
+        }
+    }
+
     pub fn folder(name: &str) -> Self {
         Self {
             name: name.into(),

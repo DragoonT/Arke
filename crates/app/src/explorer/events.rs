@@ -215,6 +215,9 @@ impl Explorer {
                 parent,
                 names,
             } => self.handle_clipboard_set(result, cut, count, parent, names, cx),
+            AppEvent::CutLeft { from, seq, left } => {
+                super::ops::CutMarks::keep(from, seq, &left, cx);
+            }
             AppEvent::OpFinished {
                 verb,
                 result,

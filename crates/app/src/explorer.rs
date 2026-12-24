@@ -510,6 +510,13 @@ pub(crate) enum AppEvent {
         parent: PathBuf,
         names: std::collections::HashSet<Arc<str>>,
     },
+    /// A paste moved some of the items cut and not others: these are still cut. The clipboard has
+    /// them alone, as `seq` instead of `from`.
+    CutLeft {
+        from: u32,
+        seq: u32,
+        left: Vec<PathBuf>,
+    },
     OpFinished {
         verb: &'static str,
         result: Result<crate::shell::OpOutcome, crate::shell::ShellError>,
