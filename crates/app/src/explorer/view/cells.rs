@@ -157,10 +157,9 @@ pub(in crate::explorer) enum RenamePlace {
     /// A Details or column row: one line, pulled left by its inset, so the text stays exactly
     /// where the name was drawn instead of jumping right when renaming starts.
     Row,
-    /// Over a photo on the photo wall: one line across the tile.
-    Caption,
-    /// Under an icon: as wide as the tile, the name wrapped onto as many centered rows as it
-    /// takes, the box growing down over the items below as File Explorer's does (#982).
+    /// Under an icon, or over a photo on the photo wall: as wide as the tile, the name wrapped onto
+    /// as many centered rows as it takes, the box growing down over the items below as File
+    /// Explorer's does (#982, #2773).
     Tile,
 }
 
@@ -196,7 +195,7 @@ pub(in crate::explorer) fn name_cell(
                 .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
                 .map(|d| match place {
                     RenamePlace::Row => d.relative().flex_1().ml(-rename_inset()).h(box_h),
-                    RenamePlace::Caption => d.relative().w_full().flex_none().h(box_h),
+
                     // Over the items below: the pointer reaches none of them through it, and the
                     // text is the tile label's size, so the name breaks where the label did.
                     RenamePlace::Tile => d
@@ -234,7 +233,7 @@ pub(in crate::explorer) fn name_cell(
                 })
                 .children(problem.map(rename_balloon));
             match place {
-                RenamePlace::Row | RenamePlace::Caption => rename_box.into_any_element(),
+                RenamePlace::Row => rename_box.into_any_element(),
                 // The tile's layout keeps the one line's height; the box over it grows down.
                 RenamePlace::Tile => div()
                     .relative()

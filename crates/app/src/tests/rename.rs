@@ -587,6 +587,32 @@ fn click_to_rename_in_search_results(cx: &mut TestAppContext) {
     assert!(view.update(cx, |v, _| v.search.mode), "still searching");
 }
 
+/// So does one found in a folder below, which is known by its path from the folder searched
+/// (#2756).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn click_to_rename_a_search_result_of_a_folder_below(cx: &mut TestAppContext) {
+    use gpui::Modifiers;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\r", vec![dir("in"), file("a.txt", 1)]);
+    fs.insert_dir(r"C:\r\in", vec![file("report.docx", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\r");
+    wait_until(cx, &view, "load", loaded(r"C:\r"));
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(700.)));
+    cx.dispatch_action(FocusSearch);
+    cx.simulate_input("report");
+    wait_until(cx, &view, "search results", |v| final_hits(v).len() == 1);
+    cx.run_until_parked();
+    let row = cx.debug_bounds("row-0").expect("the result");
+    let hit = gpui::point(row.left() + gpui::px(60.), row.center().y);
+    for _ in 0..2 {
+        assert_eq!(renaming(&view, cx), None);
+        cx.simulate_click(hit, Modifiers::none());
+        past_double_click_time(cx);
+    }
+    assert_eq!(renaming(&view, cx).as_deref(), Some(r"in\report.docx"));
+}
+
 /// A name longer than any folder can hold (256 characters pasted into the box, #645) is cut to
 /// the 255 that fit as it goes in, as in File Explorer's rename box, so the rename goes ahead.
 /// In a folder whose path is past `MAX_PATH`, the rename and an open are handed the whole path,

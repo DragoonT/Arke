@@ -330,7 +330,7 @@ impl Explorer {
         }
         let tags = add_tags_row(&mut entries, &targets, cx);
         add_custom_rows(&mut entries, self.custom_rows(&targets, cx), KEYED);
-        let entries = as_set(entries, extended, cx);
+        let entries = as_set(entries, extended, None, cx);
         let place = targets
             .first()
             .map_or_else(|| self.display_path(), |(p, _)| Some(p.as_path()));
@@ -1660,8 +1660,14 @@ fn menu_without(entries: Vec<MenuEntry>, left_out: fn(&MenuCommand) -> bool) -> 
 /// `entries` as Settings › Context menu has them: in the layout arranged there, with its lines
 /// (#263, #1431, #823; as built while it is the built-in one), without the rows turned off.
 /// `extended`: Shift asks for the whole menu (#885), as File Explorer shows more with it, so what
-/// the settings turned off comes back, "More options" included.
-pub(super) fn as_set(entries: Vec<MenuEntry>, extended: bool, cx: &mut App) -> Vec<MenuEntry> {
+/// the settings turned off comes back, "More options" included. `keeps`: an entry this menu has
+/// though it is turned off.
+pub(super) fn as_set(
+    entries: Vec<MenuEntry>,
+    extended: bool,
+    keeps: Option<&str>,
+    cx: &mut App,
+) -> Vec<MenuEntry> {
     let store = SettingsStore::global(cx);
     let settings = &store.read(cx).settings;
     let plan = crate::menu_layout::plan(
@@ -1677,8 +1683,12 @@ pub(super) fn as_set(entries: Vec<MenuEntry>, extended: bool, cx: &mut App) -> V
         }
         None => entries,
     };
-    let hidden: &[String] = if extended { &[] } else { &settings.menu_hidden };
-    part_cloud_items(hide_entries(entries, hidden))
+    let hidden = settings.menu_hidden.iter();
+    let hidden: Vec<String> = hidden
+        .filter(|key| !extended && Some(key.as_str()) != keeps)
+        .cloned()
+        .collect();
+    part_cloud_items(hide_entries(entries, &hidden))
 }
 
 /// Removes entries disabled in settings, in the user's submenus and the icon row too (one with
