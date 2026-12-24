@@ -71,6 +71,9 @@ pub struct WindowsWindowState {
     /// Arke: whether the last `WM_KEYDOWN` or `WM_SYSKEYDOWN` was the keyboard repeating a held
     /// key. An input method that took the key (`VK_PROCESSKEY`) gives no key event, only its text.
     pub last_key_down_repeated: Cell<bool>,
+    /// Arke: whether the last key message was Alt let go, so that a character after it is one of
+    /// the number pad's (Alt+0233).
+    pub text_is_alt_code: Cell<bool>,
     pub hovered: Cell<bool>,
     pub last_visibility: Cell<Option<WindowVisibility>>,
     pub direct_manipulation: DirectManipulationHandler,
@@ -237,6 +240,7 @@ impl WindowsWindowState {
             last_reported_modifiers: Cell::new(last_reported_modifiers),
             last_reported_capslock: Cell::new(last_reported_capslock),
             last_key_down_repeated: Cell::new(false),
+            text_is_alt_code: Cell::new(false),
             hovered: Cell::new(hovered),
             last_visibility: Cell::new(None),
             renderer: RefCell::new(renderer),
@@ -925,6 +929,10 @@ impl PlatformWindow for WindowsWindow {
 
     fn last_key_down_repeated(&self) -> bool {
         self.state.last_key_down_repeated.get()
+    }
+
+    fn text_is_alt_code(&self) -> bool {
+        self.state.text_is_alt_code.get()
     }
 
     fn window_bounds(&self) -> WindowBounds {

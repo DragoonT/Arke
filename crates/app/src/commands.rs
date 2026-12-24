@@ -754,8 +754,9 @@ pub(crate) fn chord_of(key: &Keystroke) -> Option<String> {
 }
 
 /// Whether a recorded keystroke can be a shortcut: not a bare key that a text box would take as
-/// typing. Control, Alt or Win with a key, a function key, or Delete or Backspace (#881 #891; text
-/// boxes bind both deeper, so they keep deleting).
+/// typing. Control, Alt or Win with a key, a function key, Delete or Backspace (#881 #891; text
+/// boxes bind both deeper, so they keep deleting), or Tab with or without Shift, which are a
+/// command's own keys and could otherwise not be given back to it (#2768).
 pub(crate) fn assignable(key: &Keystroke) -> bool {
     if key.is_modifier_key() {
         return false;
@@ -766,7 +767,7 @@ pub(crate) fn assignable(key: &Keystroke) -> bool {
         .strip_prefix('f')
         .is_some_and(|n| n.parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)));
     let deleting = key.key == "delete" || (key.key == "backspace" && !m.shift);
-    m.control || m.alt || m.platform || function_key || deleting
+    m.control || m.alt || m.platform || function_key || deleting || key.key == "tab"
 }
 
 /// Whether `binding` is a list-only key (`Command::also`) that another command has been given in
@@ -1097,6 +1098,11 @@ mod global_tests {
         assert!(assignable_to(refresh, &key("f9")));
         assert!(!assignable_to(global, &key("f9")));
         assert!(!assignable_to(global, &key("shift-delete")));
+        // Tab goes between controls everywhere; in Arke it can be given to a command (#2768).
+        for tab in ["tab", "shift-tab"] {
+            assert!(assignable_to(refresh, &key(tab)), "{tab}");
+            assert!(!assignable_to(global, &key(tab)), "{tab}");
+        }
         assert!(assignable_to(global, &key("ctrl-alt-f")));
         assert!(assignable_to(global, &key("win-space")));
     }

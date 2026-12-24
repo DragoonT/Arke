@@ -828,6 +828,10 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   whether it repeats a held key (bit 30 of `lparam`; never `VK_PACKET`) before any key is dropped.
   A key an input method takes (`VK_PROCESSKEY`) gives no key event, only text after it, so
   nothing told that text a held Space from a press (#1801).
+- `src/events.rs` `note_key_up`, `src/window.rs` `WindowsWindowState::text_is_alt_code` and
+  `PlatformWindow::text_is_alt_code`: whether Alt was the last key let go, with no key pressed
+  since. The character that comes then is the one Alt and the number pad's keys make. Programs that
+  send Alt+Left as the pad's 4 make one too, and Arke beeped at a name nobody typed (#2719).
 - Input method placement (`src/events.rs` `handle_ime_request`, `ime_caret_bounds`,
   `ime_caret_point`, `ime_physical_rect`, `client_rect_to_screen`, `ime_composition_form`,
   `ime_candidate_form`, `update_ime_position`, `update_ime_enabled`; `src/window.rs`
@@ -966,6 +970,10 @@ for (its `CHANGELOG.md` is left out):
   `AccessKey`. The adapter left both out, so a menu item's key ("Alt+Enter") and access key
   ("R") never reached a screen reader, which reads them (or not) as it does for Windows' own
   menus. Worth offering upstream. (#795)
+- `src/adapter.rs` `AdapterChangeHandler::node_added`: a node with the role `Tooltip` that appears
+  raises `UIA_ToolTipOpenedEventId`, as Windows' own tooltips do. Screen readers read a tooltip on
+  that event, if they are set to; without it none of Arke's were ever read (#2694). Worth offering
+  upstream.
 - `src/util.rs` `client_top_left` returns an error (UI Automation's "element not available") when
   the window is gone, and its callers in `node.rs` and `text.rs` pass it on; `src/adapter.rs`
   `QueuedEvents::raise` drops an event that can't be raised. All of them panicked, and a panic in a
@@ -1271,6 +1279,10 @@ With them, tests read what a screen reader is given through `Window::debug_a11y_
   same for the text an input method hands over in place of a key event. The test window answers
   what `TestWindow::set_key_down_repeated` set, and `VisualTestContext::simulate_input_method_text`
   hands text to the input handler.
+- `src/window.rs` `Window::text_is_alt_code` and `src/platform.rs`
+  `PlatformWindow::text_is_alt_code` (default `false`; gpui-pre-windows answers it): text made by
+  letting go of Alt after keys of the number pad (#2719). In tests,
+  `VisualTestContext::simulate_alt_code_text` hands such text over.
 - `src/window.rs` `Window::draw` and `take_unpainted_focused_input_handler`: a text field that
   still has the focus but registered no input handler on a frame (it wasn't painted on it)
   keeps the handler it had. Upstream left the platform with none for that frame, and Windows

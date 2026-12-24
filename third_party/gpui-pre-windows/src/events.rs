@@ -558,7 +558,15 @@ impl WindowsWindowInner {
         Some(0)
     }
 
+    /// Arke: a key was let go. When it is Alt, a character that comes next is the one its keys on
+    /// the number pad stand for (`TranslateMessage` posts it as Alt goes up).
+    fn note_key_up(&self, wparam: WPARAM) {
+        let alt = VIRTUAL_KEY(wparam.loword()) == VK_MENU;
+        self.state.text_is_alt_code.set(alt);
+    }
+
     fn handle_syskeyup_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        self.note_key_up(wparam);
         let input = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
             PlatformInput::KeyUp(KeyUpEvent { keystroke })
         })?;
@@ -580,6 +588,7 @@ impl WindowsWindowInner {
         self.state.last_key_down_repeated.set(
             VIRTUAL_KEY(wparam.loword()) != VK_PACKET && lparam.0 & (0x1 << 30) != 0,
         );
+        self.state.text_is_alt_code.set(false);
         let Some(input) = handle_key_event(
             wparam,
             lparam,
@@ -607,6 +616,7 @@ impl WindowsWindowInner {
     }
 
     fn handle_keyup_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        self.note_key_up(wparam);
         let Some(input) = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
             PlatformInput::KeyUp(KeyUpEvent { keystroke })
         }) else {

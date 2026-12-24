@@ -381,6 +381,42 @@ fn a_recorded_shifted_symbol_is_stored_as_the_keyboard_reports_it_and_fires(
     assert_eq!(current(&ws, cx), PathBuf::from(r"C:\a"));
 }
 
+/// #2768: Tab can be a shortcut like any other key. It is another command's by default, which the
+/// choice says; there Tab goes to the buttons, as it does everywhere.
+#[gpui::test]
+fn tab_can_be_recorded(cx: &mut TestAppContext) {
+    let (_ws, cx) = start(cx);
+    open_shortcuts(cx, "up one");
+    click(cx, "shortcut-key-go_up");
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert_eq!(recording(cx), Some(("go_up", true)), "asked about");
+    cx.simulate_keystrokes("tab shift-tab");
+    cx.run_until_parked();
+    assert_eq!(recording(cx), Some(("go_up", true)), "still asked about");
+    assert!(shortcuts(cx).is_empty());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(recording(cx), None);
+
+    // Free once its command has another key.
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |store, cx| {
+            let keys = vec!["f9".to_owned()];
+            store.update(
+                |s| _ = s.shortcuts.insert("focus_next_stop".to_owned(), keys),
+                cx,
+            );
+        });
+    });
+    cx.run_until_parked();
+    click(cx, "shortcut-key-go_up");
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert_eq!(recording(cx), None);
+    assert_eq!(shortcuts(cx)["go_up"], ["tab"]);
+}
+
 /// #883: a letter with Ctrl+Shift is recorded and shown as before.
 #[gpui::test]
 fn a_recorded_shifted_letter_is_unchanged(cx: &mut TestAppContext) {

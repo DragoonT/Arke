@@ -152,8 +152,8 @@ impl SettingsPanel {
     /// one that is free is taken, one that another command has waits for a choice. Backspace is a
     /// key like the others (#881 #891); the "×" of a key takes it away.
     ///
-    /// Returns whether the key was for this: while a choice is waited for, a key that cannot be a
-    /// shortcut goes on, so that Tab and Enter reach the choice.
+    /// Returns whether the key was for this: while a choice is waited for, Tab and a key that
+    /// cannot be a shortcut go on, so that Tab and Enter reach the choice.
     fn shortcut_pressed(&mut self, key: &Keystroke, cx: &mut Context<Self>) -> bool {
         let Some(recording) = self.shortcuts.recording.as_mut() else {
             return false;
@@ -168,6 +168,11 @@ impl SettingsPanel {
             Slot::Defaults => return false,
         };
         let id = recording.id;
+        let m = key.modifiers;
+        let moves = key.key == "tab" && !(m.control || m.alt || m.platform);
+        if moves && !recording.taken.is_empty() {
+            return false;
+        }
         if !commands::find(id).is_some_and(|c| commands::assignable_to(c, key)) {
             return recording.taken.is_empty();
         }

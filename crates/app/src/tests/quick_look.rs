@@ -609,10 +609,11 @@ fn left_and_right_step_through_the_items_in_quick_look(cx: &mut TestAppContext) 
     assert!(view.update(cx, |v, _| v.quick_look.open));
 }
 
-/// With the preview pane open, Up and Down in Quick Look over icons step by the columns the grid
-/// has beside the pane: the pane keeps its room, so the list behind doesn't reflow wider (#1483).
+/// Up and Down in Quick Look over icons go to the previous and next item too: the rows of the grid
+/// can't be seen behind it (#2774). The preview pane keeps its room meanwhile, so the list behind
+/// doesn't reflow wider (#1483).
 #[gpui::test]
-fn up_and_down_in_quick_look_keep_the_columns_the_pane_leaves(cx: &mut TestAppContext) {
+fn up_and_down_in_quick_look_step_through_the_icons(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_many(r"C:\many", 300);
     let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\many");
@@ -633,19 +634,25 @@ fn up_and_down_in_quick_look_keep_the_columns_the_pane_leaves(cx: &mut TestAppCo
         v.display.preview_pane = true;
         cx.notify();
     });
-    let cols = cols(cx);
-    assert!(1 < cols && cols < without, "the pane takes room: {cols}");
+    let beside = cols(cx);
+    assert!(
+        1 < beside && beside < without,
+        "the pane takes room: {beside}"
+    );
     view.update(cx, |v, cx| v.select_index(0, cx));
     cx.simulate_keystrokes("space");
     assert!(view.update(cx, |v, _| v.quick_look.open));
     cx.run_until_parked();
-    cx.simulate_keystrokes("down down");
+    cx.simulate_keystrokes("down down down up");
     cx.run_until_parked();
-    assert_eq!(
-        view.update(cx, |v, _| v.cursor),
-        Some(2 * cols),
-        "two rows down"
-    );
+    assert_eq!(view.update(cx, |v, _| v.cursor), Some(2), "item by item");
+    assert_eq!(cols(cx), beside, "the pane keeps its room");
+    // Closed, they go by rows again.
+    cx.simulate_keystrokes("escape");
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down");
+    assert_eq!(view.update(cx, |v, _| v.cursor), Some(2 + beside));
 }
 
 fn saved_look(cx: &mut VisualTestContext) -> (Option<u16>, Option<u16>) {
