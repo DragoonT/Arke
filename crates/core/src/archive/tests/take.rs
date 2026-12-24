@@ -412,6 +412,27 @@ fn a_protected_rar_is_said_to_stay_locked() {
     }
 }
 
+/// A RAR whose content doesn't come out as its checksum says may still be fine: it is said to be
+/// unreadable here, not damaged (#2347).
+#[test]
+fn a_rar_read_wrongly_is_not_said_to_be_damaged() {
+    if libarchive::api().is_none() && system_tar().is_none() {
+        return;
+    }
+    let sb = Sandbox::new("take-unread-rar");
+    let rar = sb.0.join("x.rar");
+    let blocks = [rar_sums::build::file("a.txt", b"first", Some(7))];
+    fs::write(&rar, rar_sums::build::archive(false, &blocks)).unwrap();
+    let cancel = AtomicBool::new(false);
+    let options = opts(&cancel, &|_| {});
+    let err = extract(&rar, &sb.0.join("out"), ArchiveKind::Rar, &options).unwrap_err();
+    assert!(
+        matches!(err, ArchiveError::Unreadable { format: "RAR", .. }),
+        "{err:?}"
+    );
+    assert!(!sb.0.join("out").join("a.txt").exists());
+}
+
 /// Single files out of what Windows reads, through each of its readers.
 #[cfg(windows)]
 #[test]

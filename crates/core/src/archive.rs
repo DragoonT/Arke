@@ -200,6 +200,16 @@ pub enum ArchiveError {
         /// Format label (`RAR`, `tar.xz`...).
         format: &'static str,
     },
+    /// Windows' reader failed on what is in the file: a checksum that doesn't match, or data it
+    /// can't decode. It may get this wrong of a file that is fine, so no damage is claimed (#2347).
+    #[error("{}", t!("archive.unreadable", format = .format))]
+    Unreadable {
+        /// Format label (`RAR`).
+        format: &'static str,
+        /// How the reading failed, for the log.
+        #[source]
+        source: Box<Self>,
+    },
     /// The archive uses a compression method the reader doesn't implement.
     #[error("{}", t!("archive.unsupported_method", method = .method))]
     UnsupportedMethod {
@@ -834,13 +844,40 @@ fn take_out(
             drop(file);
             system::extract(kind, archive, places, opts)
         }
-    }?;
+    }
+    .map_err(|error| match kind {
+        ArchiveKind::Rar => unreadable_rar(error),
+        _ => error,
+    })?;
     // Every entry asked for comes up once, or this isn't the archive they were listed from.
     let asked = places.wanted.map_or(0, Wanted::count);
     if !summary.cancelled && summary.met() < asked {
         return Err(changed());
     }
     Ok(summary)
+}
+
+/// A failure to decode a RAR as [`ArchiveError::Unreadable`]; trouble with the disk, the
+/// destination or a password stays as it is.
+fn unreadable_rar(error: ArchiveError) -> ArchiveError {
+    let decoding = match &error {
+        ArchiveError::NotSystemFormat { .. }
+        | ArchiveError::CorruptSystem { .. }
+        | ArchiveError::NotTar { .. }
+        | ArchiveError::CorruptTar { .. }
+        | ArchiveError::TarFailed { .. } => true,
+        // A failure of the disk has the system's error code; the decoder's and the check's don't.
+        ArchiveError::Read { source, .. } => source.raw_os_error().is_none(),
+        _ => false,
+    };
+    if !decoding {
+        return error;
+    }
+    log::warn!("Windows' reader couldn't read a RAR: {error}");
+    ArchiveError::Unreadable {
+        format: ArchiveKind::Rar.label(),
+        source: Box::new(error),
+    }
 }
 
 /// After extracting into a new folder: when the folder holds exactly one item and it is a folder
