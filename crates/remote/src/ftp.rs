@@ -511,11 +511,23 @@ impl Features {
     }
 }
 
+/// How a server's `SIZE` answers, as found out about a file its listing showed (#2722).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SizeAnswers {
+    /// Right about a whole path: its "missing" is believed.
+    Paths,
+    /// Right only about a bare name, asked in the file's folder.
+    Names,
+    /// Not to be believed: the folder's listing is asked.
+    Never,
+}
+
 /// What a server's connections have found out about it.
 #[derive(Default)]
 struct Learned {
     /// The encoding of the names it has that aren't UTF-8 ([`Session::wire`]).
     names: OnceLock<&'static Encoding>,
+    size: OnceLock<SizeAnswers>,
 }
 
 /// A signed in control connection.
@@ -864,32 +876,94 @@ impl Session {
         if self.is_dir(path, cancel)? {
             return Ok(Some(folder()));
         }
+        // A server found not to take a path in SIZE (#2722) is not asked that way again.
+        match self.learned.size.get() {
+            Some(SizeAnswers::Names) => return self.probe_by_name(path, cancel),
+            Some(SizeAnswers::Never) => return self.probe_in_parent(path, cancel),
+            Some(SizeAnswers::Paths) | None => {}
+        }
         let reply = self.command(cancel, "SIZE", &arg)?;
         match verdict(&reply, &[213])? {
             Verdict::Found => {
-                let size = reply
-                    .lines
-                    .first()
-                    .and_then(|line| line.trim().parse().ok())
-                    .unwrap_or(0);
+                let _ = self.learned.size.set(SizeAnswers::Paths);
                 let modified = self.modified(&arg, cancel)?;
-                Ok(Some(Item {
-                    name: Vec::new(),
-                    kind: Kind::File,
-                    size,
-                    modified,
-                }))
+                Ok(Some(file(&reply, modified)))
             }
-            Verdict::Missing => Ok(None),
+            Verdict::Missing if self.learned.size.get().is_some() => Ok(None),
+            Verdict::Missing => self.check_missing(path, cancel),
             // Nothing else to ask: the folder's listing is all there is.
             Verdict::Unsure => self.probe_in_parent(path, cancel),
         }
     }
 
-    fn probe_in_parent(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<Option<Item>> {
-        let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
-        let parent = if parent.is_empty() { "/" } else { parent };
+    /// What `SIZE` says about `arg`.
+    fn ask_size(&mut self, arg: &[u8], cancel: Cancel<'_>) -> RemoteResult<Verdict> {
+        let reply = self.command(cancel, "SIZE", arg)?;
+        verdict(&reply, &[213])
+    }
+
+    /// [`Self::probe`] on a server whose `SIZE` takes only a bare name: asked in the folder, which
+    /// spares listing it for every name that isn't there (an upload asks about each file).
+    fn probe_by_name(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<Option<Item>> {
+        if !self.is_dir(parent_of(path), cancel)? {
+            return Ok(None);
+        }
+        let arg = self.wire(path)?;
+        let name = arg.rsplit(|b| *b == b'/').next().unwrap_or_default();
+        let reply = self.command(cancel, "SIZE", name)?;
+        match verdict(&reply, &[213])? {
+            Verdict::Missing => return Ok(None),
+            Verdict::Found => {
+                if let Some(modified) = self.modified(name, cancel)? {
+                    return Ok(Some(file(&reply, Some(modified))));
+                }
+            }
+            Verdict::Unsure => {}
+        }
+        self.probe_in_parent(path, cancel)
+    }
+
+    /// `SIZE` says there is nothing at `path`, on a server not yet known to be right about that:
+    /// the folder's listing decides, and `SIZE` is asked about a file it shows, to learn whether
+    /// to believe it from now on (#2722).
+    fn check_missing(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<Option<Item>> {
+        let parent = parent_of(path);
         let items = match self.list_items(parent, cancel) {
+            Ok(items) => items,
+            // No folder, or one that may not be listed: what SIZE said stands.
+            Err(RemoteError::NotFound | RemoteError::Denied | RemoteError::Server(_))
+                if self.state == State::Ready =>
+            {
+                return Ok(None);
+            }
+            Err(err) => return Err(err),
+        };
+        if let Some((_, shown)) = items.iter().find(|(_, item)| item.kind == Kind::File) {
+            let mut arg = self.wire(parent)?;
+            if !arg.ends_with(b"/") {
+                arg.push(b'/');
+            }
+            arg.extend_from_slice(&shown.name);
+            let answers = match self.ask_size(&arg, cancel)? {
+                Verdict::Found => SizeAnswers::Paths,
+                // Listing left the client in the folder.
+                Verdict::Missing if self.ask_size(&shown.name, cancel)? == Verdict::Found => {
+                    SizeAnswers::Names
+                }
+                Verdict::Missing | Verdict::Unsure => SizeAnswers::Never,
+            };
+            let _ = self.learned.size.set(answers);
+        }
+        let name = path.rsplit('/').next().unwrap_or_default();
+        Ok(items
+            .into_iter()
+            .find(|(listed, _)| listed == name)
+            .map(|(_, item)| item))
+    }
+
+    fn probe_in_parent(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<Option<Item>> {
+        let name = path.rsplit('/').next().unwrap_or_default();
+        let items = match self.list_items(parent_of(path), cancel) {
             Ok(items) => items,
             // No folder, so nothing in it.
             Err(RemoteError::NotFound) => return Ok(None),
@@ -1269,6 +1343,28 @@ fn bad_passive() -> RemoteError {
     RemoteError::Server("the server's passive reply makes no sense".into())
 }
 
+/// The folder an absolute path is in.
+fn parent_of(path: &str) -> &str {
+    match path.rsplit_once('/') {
+        Some((parent, _)) if !parent.is_empty() => parent,
+        _ => "/",
+    }
+}
+
+/// A file as `SIZE` (and `MDTM`) tell it.
+fn file(size: &Reply, modified: Option<SystemTime>) -> Item {
+    Item {
+        name: Vec::new(),
+        kind: Kind::File,
+        size: size
+            .lines
+            .first()
+            .and_then(|line| line.trim().parse().ok())
+            .unwrap_or(0),
+        modified,
+    }
+}
+
 /// What the server's root, or any folder known only by being enterable, is.
 const fn folder() -> Item {
     Item {
@@ -1583,6 +1679,52 @@ mod tests {
         fx.run(|s| s.mkdir("/Папка", &never)).unwrap();
         assert!(fx.root.join("Новый.txt").is_file());
         assert!(fx.root.join("Папка").is_dir());
+    }
+
+    /// A server whose SIZE refuses a path with a slash in it (#2722) still has its files, and the
+    /// folder is not listed again for each name that isn't there.
+    #[test]
+    fn a_server_that_takes_only_bare_names_in_size_has_its_files() {
+        let fx = fixture(
+            FtpOptions {
+                size_bare_only: true,
+                ..options(ListFormat::Unix)
+            },
+            quick(),
+        );
+        std::fs::create_dir(fx.root.join("docs")).unwrap();
+        std::fs::write(fx.root.join("docs").join("b.txt"), b"123").unwrap();
+        let file = fx.run(|s| s.stat("/docs/b.txt", &never)).unwrap();
+        assert_eq!((file.kind, file.size), (EntryKind::File, 3));
+        let listings = || {
+            let commands = fx.handle.commands();
+            commands.iter().filter(|c| c.starts_with("LIST")).count()
+        };
+        let before = listings();
+        for name in ["/docs/new1", "/docs/new2", "/gone/new3"] {
+            assert!(matches!(
+                fx.run(|s| s.stat(name, &never)),
+                Err(RemoteError::NotFound)
+            ));
+        }
+        assert_eq!(fx.run(|s| s.stat("/docs/b.txt", &never)).unwrap().size, 3);
+        assert_eq!(listings(), before);
+    }
+
+    /// A server whose SIZE is right about a path is believed once that was seen.
+    #[test]
+    fn a_missing_name_is_listed_for_only_until_size_has_proved_right() {
+        let fx = fixture(options(ListFormat::Unix), quick());
+        std::fs::write(fx.root.join("a.txt"), b"a").unwrap();
+        for name in ["/new1", "/new2", "/new3"] {
+            assert!(matches!(
+                fx.run(|s| s.stat(name, &never)),
+                Err(RemoteError::NotFound)
+            ));
+        }
+        let commands = fx.handle.commands();
+        let listings = commands.iter().filter(|c| c.starts_with("LIST"));
+        assert_eq!(listings.count(), 1, "{commands:?}");
     }
 
     #[test]

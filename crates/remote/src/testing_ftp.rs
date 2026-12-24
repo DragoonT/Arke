@@ -90,6 +90,9 @@ pub struct FtpOptions {
     /// Names are in this encoding on the wire (and UTF-8 is not offered); FEAT says `GBK` when
     /// it is that.
     pub encoding: Option<&'static encoding_rs::Encoding>,
+    /// SIZE refuses a name with a `/` in it, and takes a bare one from the folder CWD went to
+    /// (#2722).
+    pub size_bare_only: bool,
     /// After the go-ahead of a transfer, nothing more happens on the data connection.
     pub stall_data: bool,
     /// Downloads go out slowly (4 KiB, 20 ms apart).
@@ -259,9 +262,14 @@ impl Conn<'_> {
         }
     }
 
-    /// The file a path of the server is.
+    /// The file a path of the server is; a relative one is in the folder CWD went to.
     fn local(&self, path: &str) -> PathBuf {
-        let mut parts: Vec<&str> = path
+        let full = if path.starts_with('/') {
+            path.to_owned()
+        } else {
+            format!("{}/{path}", self.cwd)
+        };
+        let mut parts: Vec<&str> = full
             .split('/')
             .filter(|part| !part.is_empty() && *part != "..")
             .collect();
@@ -551,6 +559,9 @@ impl Conn<'_> {
                 _ => self.say("550 Rename failed.")?,
             },
             "SIZE" if self.options.no_size => self.say("502 Command not implemented.")?,
+            "SIZE" if self.options.size_bare_only && name.contains('/') => {
+                self.say("550 No directory traversal allowed in SIZE param")?;
+            }
             "SIZE" if path.is_file() => {
                 let size = std::fs::metadata(&path)?.len();
                 self.say(&format!("213 {size}"))?;
