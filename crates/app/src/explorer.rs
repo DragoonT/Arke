@@ -174,7 +174,8 @@ pub(crate) use confirm::{admin_item, extension_changed};
 pub(crate) use conflicts::Answers;
 #[cfg(test)]
 pub(crate) use conflicts::Choice;
-pub(crate) use marquee::marquee_box;
+pub(crate) use details::text_width;
+pub(crate) use marquee::{beside_text, marquee_box};
 pub(crate) use ops::commit_problem;
 pub(crate) use ops::{
     CopyFiles, CutFiles, DeleteFiles, NewFolder, PasteFiles, RedoFileOp, RedoStack, RenameFile,

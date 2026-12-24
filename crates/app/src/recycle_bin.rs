@@ -66,9 +66,9 @@ use crate::explorer::{
     ConfirmButton, ConfirmKeys, Cues, DragPreview, DraggedFiles, Explorer, IconSize, MenuConfirm,
     MenuDismiss, MenuDown, MenuEnd, MenuHome, MenuLeft, MenuRight, MenuUp, PINCH_PER_STEP,
     RecycledDrag, ViewDetails, ViewIcons, ViewIconsExtraLarge, ViewIconsMedium, ViewIconsSmall,
-    ViewMode, ZoomTarget, access_key_text, access_text, assign_access, confirm_keys, entry_visual,
-    grid_columns, icon_zoom, lines_per_notch, spawn_thread, take_steps, view_segment,
-    wheel_notches,
+    ViewMode, ZoomTarget, access_key_text, access_text, assign_access, beside_text, confirm_keys,
+    entry_visual, grid_columns, icon_zoom, lines_per_notch, spawn_thread, take_steps, text_width,
+    view_segment, wheel_notches,
 };
 use crate::folder_views::{FolderView, FolderViewStore, Picked};
 use crate::media::{ItemPicture, MediaKey};
@@ -376,12 +376,15 @@ pub(crate) struct RecycleBin {
     sort: (Column, bool),
     scroll: UniformListScrollHandle,
     scrollbar_drag: ScrollbarDrag,
-    /// A selection rectangle being dragged from the list's empty space (#812).
+    /// A selection rectangle being dragged from the list's empty space (#812), or from the blank
+    /// space of a row (#1362).
     marquee: Option<Marquee>,
     /// Where the list was drawn last, for the rectangle.
     list_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// A row took the left press that is going to the list next: it starts no rectangle.
     row_pressed: bool,
+    /// The release that is going to a row next ended a rectangle drawn from it: it is no click.
+    after_marquee: bool,
     /// A column divider being dragged: the column, where the pointer pressed and the column's
     /// width then.
     col_drag: Option<(crate::prefs::Col, Pixels, Pixels)>,
@@ -554,6 +557,9 @@ struct Marquee {
     base: BTreeSet<usize>,
     /// Past the drag threshold: only then is it drawn and the selection changes
     dragging: bool,
+    /// The item whose row's blank space it was started from: that row doesn't drag its item
+    /// meanwhile. `None`: started from empty list space.
+    row: Option<usize>,
 }
 
 /// Scroll per move of a rectangle dragged past an edge, as a fraction of the overshoot.
@@ -773,6 +779,7 @@ impl RecycleBin {
             marquee: None,
             list_bounds: Rc::default(),
             row_pressed: false,
+            after_marquee: false,
             col_drag: None,
             ask: None,
             queued_ask: None,
@@ -1179,6 +1186,9 @@ impl RecycleBin {
     }
 
     fn click_row(&mut self, ix: usize, event: &ClickEvent, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.after_marquee) && matches!(event, ClickEvent::Mouse(_)) {
+            return;
+        }
         let m = event.modifiers();
         if m.shift {
             // Over the rows shown: items filtered out between the two stay out.
@@ -1491,18 +1501,107 @@ impl RecycleBin {
             self.selected.clear();
             self.cursor = None;
         }
-        let offset = self.scroll.0.borrow().base_handle.offset();
-        self.marquee = Some(Marquee {
-            start: event.position - offset,
-            current: event.position,
-            base: self.selected.clone(),
-            dragging: false,
-        });
+        self.start_marquee(event.position, self.selected.clone(), None);
         self.notice = None;
         cx.notify();
     }
 
+    /// A rectangle may be drawn from a press at `position`, from the selection `base`.
+    fn start_marquee(
+        &mut self,
+        position: Point<Pixels>,
+        base: BTreeSet<usize>,
+        row: Option<usize>,
+    ) {
+        let offset = self.scroll.0.borrow().base_handle.offset();
+        self.marquee = Some(Marquee {
+            start: position - offset,
+            current: position,
+            base,
+            dragging: false,
+            row,
+        });
+    }
+
+    /// A left press on item `ix`'s row or tile. On the blank space of a row that isn't selected it
+    /// may draw a rectangle, as in a folder (#917, #1362); let go there, it is a click.
+    fn row_press(
+        &mut self,
+        ix: usize,
+        event: &MouseDownEvent,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.row_pressed = true;
+        self.after_marquee = false;
+        if self.selected.contains(&ix)
+            || crate::press_guard::is_double_click(event.click_count)
+            || self.ask.is_some()
+            || self.menu.is_some()
+            || !self.press_on_blank(ix, event.position, window)
+        {
+            return;
+        }
+        let base = if event.modifiers.control {
+            self.selected.clone()
+        } else {
+            BTreeSet::new()
+        };
+        self.start_marquee(event.position, base, Some(ix));
+        cx.notify();
+    }
+
+    /// Whether a press at `position` on item `ix`'s row is on its blank space, rather than on its
+    /// icon or the text of one of its columns, by the rule of a folder's rows. A tile has none.
+    fn press_on_blank(&self, ix: usize, position: Point<Pixels>, window: &Window) -> bool {
+        let Some(item) = self
+            .items
+            .get(ix)
+            .filter(|_| self.view == ViewMode::Details)
+        else {
+            return false;
+        };
+        let list = self.list_bounds.get();
+        let x = position.x - list.left() - theme::s_8() - theme::s_12();
+        if x < px(0.) {
+            return true;
+        }
+        // The icon and the gap after it are the item's.
+        let gap = theme::s_12();
+        if x < theme::icon() + gap {
+            return false;
+        }
+        let from = from_width(list.size.width);
+        let name = list.size.width - rows_fixed(from, None);
+        let columns = [
+            Some((Column::Name, name, false)),
+            from.map(|width| (Column::From, width, false)),
+            Some((Column::Deleted, crate::prefs::modified_width(), false)),
+            Some((Column::Size, crate::prefs::size_width(), true)),
+        ];
+        let cells = columns.into_iter().flatten();
+        beside_text(x - theme::icon(), gap, cells, |column| {
+            let (text, size) = match column {
+                Column::Name => (item.name.clone(), theme::fs_14()),
+                Column::From => (item.from.display().to_string(), theme::fs_12()),
+                Column::Deleted => (
+                    self.deleted_text(item, crate::prefs::full_dates()),
+                    theme::fs_12(),
+                ),
+                Column::Size => (size_text(item), theme::fs_12()),
+            };
+            text_width(window, &text, size, gpui::FontWeight::NORMAL)
+        })
+    }
+
     fn marquee_moved(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        // An item's drag that started anyway (the press moved on before the row was drawn without
+        // it) wins over a rectangle from that row.
+        if self.marquee.as_ref().is_some_and(|m| m.row.is_some()) && cx.has_active_drag() {
+            self.marquee = None;
+            cx.notify();
+            return;
+        }
         let handle = self.scroll.0.borrow().base_handle.clone();
         let offset = handle.offset();
         let view = self.list_bounds.get();
@@ -1584,7 +1683,9 @@ impl RecycleBin {
     }
 
     fn marquee_released(&mut self, cx: &mut Context<Self>) {
-        if self.marquee.take().is_some() {
+        if let Some(marquee) = self.marquee.take() {
+            // This runs before the click of the row it was drawn from.
+            self.after_marquee = marquee.dragging && marquee.row.is_some();
             cx.notify();
         }
     }
@@ -2711,9 +2812,9 @@ impl RecycleBin {
         })
     }
 
-    /// A row's or a tile's presses and drag: a click selects, a right press opens the menu, a
-    /// left press starts no rectangle, and dragged to a folder the item is moved out of the bin
-    /// there (#739).
+    /// A row's or a tile's presses and drag: a click selects, a right press opens the menu, and
+    /// dragged to a folder the item is moved out of the bin there (#739), unless the press was on
+    /// a row's blank space and draws a rectangle ([`Self::row_press`]).
     fn item_events(
         &self,
         el: gpui::Stateful<gpui::Div>,
@@ -2721,9 +2822,11 @@ impl RecycleBin {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let page = cx.weak_entity();
+        let drawing = self.marquee.as_ref().is_some_and(|m| m.row == Some(ix));
         let drag = self
             .runner
             .clone()
+            .filter(|_| !drawing)
             .map(|source| DraggedFiles::from_recycled(source, RecycledDrag { page, ix }));
         el.when_some(drag, |d, dragged| {
             d.on_drag(dragged, |dragged, grab, _, cx| {
@@ -2733,7 +2836,9 @@ impl RecycleBin {
         })
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(|this, _: &MouseDownEvent, _, _| this.row_pressed = true),
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                this.row_press(ix, event, window, cx);
+            }),
         )
         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
             this.click_row(ix, event, cx);

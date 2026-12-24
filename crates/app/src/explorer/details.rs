@@ -1081,7 +1081,7 @@ fn text_div(col: Col, width: Pixels, text: impl Into<SharedString>) -> gpui::Div
 }
 
 /// Width of `text` drawn in the UI font at `size` and `weight`.
-pub(super) fn text_width(
+pub(crate) fn text_width(
     window: &Window,
     text: &str,
     size: Pixels,

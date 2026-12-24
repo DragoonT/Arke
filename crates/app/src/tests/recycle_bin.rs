@@ -1144,6 +1144,84 @@ fn the_recycle_bin_selects_with_a_marquee(cx: &mut TestAppContext) {
     assert_eq!(bin_selected(cx), ["f5.txt"]);
 }
 
+/// #1362: a press and drag on a row does what it does in a folder's Details view. From the row's
+/// blank space (after a short name, left of the size) it draws a rectangle and lets go without
+/// changing what it selected; from the icon, a text or a row already selected it drags the item.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_drag_from_a_bin_rows_blank_space_draws_a_marquee(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, Pixels, Point, point, px};
+    let shell = Arc::new(FakeShell::default());
+    let names = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"];
+    let (_ws, cx) = open_recycle_page(cx, &shell, &names);
+    // Wide enough for the Original location column.
+    cx.simulate_resize(gpui::size(px(1600.), px(900.)));
+    wait_screen(cx, "the Original location", |cx| {
+        cx.update(|window, _| window.refresh());
+        cx.debug_bounds("recycle-from-0").is_some()
+    });
+    let none = Modifiers::none();
+    let row = crate::theme::h_row();
+    let first = cx.debug_bounds("recycle-size-0").expect("drawn");
+    let name = cx.debug_bounds("recycle-header-Name").expect("drawn");
+    let from = cx.debug_bounds("recycle-from-0").expect("drawn");
+    let on_row = |x: Pixels, row_ix: f32| point(x, first.center().y + row * row_ix);
+    // Presses at `at`, drags two rows down and lets go: whether that dragged the item.
+    let drag = |cx: &mut VisualTestContext, at: Point<Pixels>| {
+        let end = at + point(px(6.), row * 2.);
+        cx.simulate_mouse_down(at, MouseButton::Left, none);
+        cx.simulate_mouse_move(at + point(px(6.), px(4.)), Some(MouseButton::Left), none);
+        cx.simulate_mouse_move(end, Some(MouseButton::Left), none);
+        cx.run_until_parked();
+        let dragged = cx.update(|_, cx| cx.has_active_drag());
+        cx.simulate_mouse_up(end, MouseButton::Left, none);
+        cx.run_until_parked();
+        dragged
+    };
+
+    let blank = name.right() - px(10.);
+    assert!(!drag(cx, on_row(blank, 0.)), "from beside the name");
+    assert_eq!(bin_selected(cx), names[..3]);
+    assert!(drag(cx, on_row(blank, 1.)), "from a selected row");
+    assert_eq!(bin_selected(cx), names[..3], "still selected");
+
+    let icon = name.left() - crate::theme::s_12() - crate::theme::icon() / 2.;
+    for (x, what) in [
+        (icon, "the icon"),
+        (name.left() + px(4.), "the name"),
+        (from.left() + px(4.), "the location"),
+        (first.right() - px(4.), "the size"),
+    ] {
+        assert!(drag(cx, on_row(x, 3.)), "from {what}");
+    }
+
+    assert!(
+        !drag(cx, on_row(first.left() + px(2.), 3.)),
+        "left of the size"
+    );
+    assert_eq!(bin_selected(cx), names[3..]);
+
+    // A rectangle that comes back to its row is no click on it either.
+    let at = on_row(blank, 0.);
+    let below = at + point(px(6.), row);
+    cx.simulate_mouse_down(at, MouseButton::Left, none);
+    for to in [at + point(px(6.), px(4.)), below, at] {
+        cx.simulate_mouse_move(to, Some(MouseButton::Left), none);
+    }
+    cx.simulate_mouse_move(
+        at + point(px(6.), px(4.)),
+        Some(MouseButton::Left),
+        Modifiers::control(),
+    );
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::control());
+    cx.run_until_parked();
+    assert_eq!(bin_selected(cx), names[..1], "the click would unselect it");
+
+    // Without a drag it is a click.
+    cx.simulate_click(on_row(blank, 1.), none);
+    assert_eq!(bin_selected(cx), names[1..2]);
+}
+
 /// #1042: the Recycle Bin changes its view as a folder does. Icons from its view switcher lays the
 /// items out as tiles across the list; the arrows go across and down the grid and a rectangle
 /// selects the tiles it reaches; Ctrl+wheel makes them larger and a folder's keys go back to
