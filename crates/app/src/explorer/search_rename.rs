@@ -72,8 +72,14 @@ impl Explorer {
     /// The hit the keyboard is on, and all the selected ones when it is one of several.
     pub(super) fn hits_to_rename(&mut self) -> Option<(Arc<str>, Vec<Arc<str>>)> {
         let keys = self.search_keys()?;
-        let name = Arc::clone(&keys.get(self.search.cursor?)?.name);
         let pick = &self.search_pick;
+        let hit = match self.search.cursor {
+            Some(ix) => keys.get(ix),
+            // Everything was selected before any hit was gone to (#2837).
+            None if pick.picked => keys.iter().find(|e| pick.selection.contains(&e.name)),
+            None => None,
+        };
+        let name = Arc::clone(&hit?.name);
         let several = pick.picked && pick.selection.len() > 1 && pick.selection.contains(&name);
         let batch = if several {
             keys.iter()

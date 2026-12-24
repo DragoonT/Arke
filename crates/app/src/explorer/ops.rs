@@ -3062,9 +3062,14 @@ impl Explorer {
             self.start_rename_as(name, false, Some(dir), window, cx);
             return;
         }
-        let name = self
-            .cursor
-            .and_then(|ix| self.view()?.get(ix).map(|e| Arc::clone(&e.name)));
+        let name = self.view().and_then(|view| {
+            let entry = match self.cursor {
+                Some(ix) => view.get(ix),
+                // Everything was selected before any item was gone to (#2837).
+                None => view.iter().find(|e| self.selection.contains(&e.name)),
+            };
+            entry.map(|e| Arc::clone(&e.name))
+        });
         let Some(name) = name else {
             // Nothing in the list to rename: a mapped drive or network place open here is the
             // one to rename (the workspace checks it can be).

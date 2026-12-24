@@ -73,6 +73,43 @@ fn inline_rename_validates_names(cx: &mut TestAppContext) {
     );
 }
 
+/// #2837: with everything selected before any item was gone to, F2 opens the box on the first one
+/// and Enter renames them all.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn everything_selected_first_thing_is_renamed(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let dir_path = Path::new(r"C:\r");
+    fs.insert_dir(
+        dir_path,
+        vec![file("a.jpg", 1), file("b.jpg", 1), file("c.jpg", 1)],
+    );
+    let shell = Arc::new(FakeShell::default());
+    apply_to_fake_fs(&fs, &shell);
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\r");
+    wait_until(cx, &view, "load", loaded(r"C:\r"));
+    wait_watcher(&fs, dir_path);
+
+    cx.simulate_keystrokes("ctrl-a");
+    view.update(cx, |v, _| {
+        assert_eq!(v.cursor, None, "no item was gone to");
+        assert_eq!(v.selection.len(), 3);
+    });
+    cx.simulate_keystrokes("f2");
+    view.update(cx, |v, _| {
+        let renaming = v.renaming.as_ref().expect("the box is open");
+        assert_eq!(&*renaming.name, "a.jpg");
+        assert_eq!(renaming.batch.len(), 3);
+    });
+    cx.simulate_input("trip");
+    cx.simulate_keystrokes("enter");
+    wait_until(cx, &view, "all renamed", |v| {
+        let mut names = names(v);
+        names.sort();
+        names == ["trip (1).jpg", "trip (2).jpg", "trip (3).jpg"]
+    });
+}
+
 /// #2742: Shift+Delete in the rename box cuts what is selected; with nothing selected it does
 /// nothing. Neither asks to delete the file.
 #[gpui::test]
