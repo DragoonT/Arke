@@ -845,6 +845,13 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   field changes), whatever the state kept here says (D#2075). The caret's point math is one
   function for both places that set it. Test: `ime_positions_are_physical_pixels`. Worth
   offering upstream.
+- A composition stays with its field (`src/events.rs` `cancel_composition`, `changes_field`,
+  `update_ime_enabled`, `handle_ime_composition_inner`; patch `0063-composition-keeps-its-field`).
+  When another field of the window takes the keyboard, what the input method was composing is
+  given up; upstream left it going, so the input method took the new field's first keys. Empty
+  text from an input method also changes nothing in a field with no composition; it replaced the
+  selection, so Escape in Arke's rename box emptied the name. Test:
+  `empty_text_changes_only_a_composition`. Worth offering upstream.
 - A reader that waits for the UI thread (`src/ui_activity.rs` `wait_for_busy`, `READER_PARKED`
   and the wake in `begin`; `src/gpui_windows.rs` export; patch `0041-ui-activity-wait`). Arke's
   stall log used to read the mark four times a second for as long as the process ran, window
