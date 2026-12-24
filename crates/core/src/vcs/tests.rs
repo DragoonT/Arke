@@ -383,17 +383,34 @@ fn a_broken_index_is_no_working_copy() {
     let dir = made.path();
     let index = dir.join(".git/index");
     let bytes = std::fs::read(&index).unwrap();
-    let entries: Vec<Entry> = RealFs.read_dir(dir).unwrap().flatten().collect();
+    // In memory: written to the disk each time, it took longer than a test may on a busy PC.
+    let fs = FakeFs::new();
+    let entries = copy_into(&fs, dir);
     for len in 0..bytes.len() {
-        std::fs::write(&index, &bytes[..len]).unwrap();
-        let _ = scan(&RealFs, dir, &entries, &mut Compared::default());
+        fs.set_content(&index, bytes[..len].to_vec());
+        let _ = scan(&*fs, dir, &entries, &mut Compared::default());
     }
     for at in 0..bytes.len() {
         let mut broken = bytes.clone();
         broken[at] ^= 0xff;
-        std::fs::write(&index, &broken).unwrap();
-        let _ = scan(&RealFs, dir, &entries, &mut Compared::default());
+        fs.set_content(&index, broken);
+        let _ = scan(&*fs, dir, &entries, &mut Compared::default());
     }
+}
+
+/// Puts the folder `dir` of the disk into `fs`, with everything in it. Its items.
+fn copy_into(fs: &FakeFs, dir: &Path) -> Vec<Entry> {
+    let entries: Vec<Entry> = RealFs.read_dir(dir).unwrap().flatten().collect();
+    for entry in &entries {
+        let path = dir.join(&*entry.name);
+        if entry.kind == EntryKind::Dir {
+            copy_into(fs, &path);
+        } else {
+            fs.set_content(&path, std::fs::read(&path).unwrap());
+        }
+    }
+    fs.insert_dir(dir, entries.clone());
+    entries
 }
 
 /// The top of the working copy on the made-up drive.
