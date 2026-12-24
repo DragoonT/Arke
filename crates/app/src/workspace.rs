@@ -100,8 +100,8 @@ pub(crate) use sidebar::{
 };
 pub(crate) use tabmove::MovedTab;
 pub(crate) use tooltips::{
-    Tooltip, TooltipBelowExt, below_pointer, tooltip, tooltip_card, tooltip_text, tooltips_hidden,
-    wraps_in_tooltip,
+    Tooltip, TooltipBelowExt, below_pointer, heard, tooltip, tooltip_card, tooltip_text,
+    tooltips_hidden, wraps_in_tooltip,
 };
 
 /// The Arke window used last, where folders from other programs open as tabs (#11). gpui has no
