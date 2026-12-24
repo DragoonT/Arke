@@ -50,7 +50,7 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   lists the columns to group by instead of the sort's.
 - The Recycle Bin says how many of its items it couldn't read, when there are any.
 - The Recycle Bin shows Details or icons at any size, with thumbnails of what was deleted, and
-  remembers which. An open Recycle Bin follows deletes and restores made anywhere (Arke, File
+  remembers which; its Sort button sorts either, as a folder's does. An open Recycle Bin follows deletes and restores made anywhere (Arke, File
   Explorer, other programs) on every drive, and Refresh lists it again.
 - Dates follow Windows' regional format, and the Size column can show every size in KB, like
   File Explorer.

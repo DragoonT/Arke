@@ -1338,6 +1338,95 @@ fn the_bin_shows_icons_and_keeps_its_view(cx: &mut TestAppContext) {
     assert_eq!(tile(cx, "recycle-tile-0").size, first.size, "kept");
 }
 
+/// #1042: the bin's icons have no column headers, as a folder's have none; the Sort button beside
+/// the view switcher sorts them, by the bin's own columns, with the mouse and from the keyboard.
+/// Details keeps its headers.
+#[gpui::test]
+fn the_bins_icons_are_sorted_from_the_sort_button(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    // Newest first b, a, c; by name a, b, c; largest first a, c, b.
+    *shell.recycled.lock() = [("a.txt", 2, 9), ("b.txt", 3, 1), ("c.txt", 1, 5)]
+        .map(|(name, deleted, size)| crate::shell::RecycledItem {
+            now: format!(r"C:\$Recycle.Bin\S-1\$R{name}"),
+            name: name.to_owned(),
+            from: PathBuf::from(r"C:\o"),
+            deleted: Some(std::time::UNIX_EPOCH + Duration::from_secs(deleted)),
+            size,
+            is_dir: false,
+        })
+        .to_vec();
+    let (_page, cx) = open_bin_page(cx, &shell);
+    let redraw = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    };
+    let shows = |cx: &mut VisualTestContext, selector| {
+        redraw(cx);
+        cx.debug_bounds(selector).is_some()
+    };
+    let sort = t!("view.sort").into_owned();
+    wait_screen(cx, "listed", |cx| bin_count(cx) == 3);
+    assert!(shows(cx, "recycle-header-Name"), "Details has headers");
+    assert_eq!(bin_rows(cx), ["b.txt", "a.txt", "c.txt"], "newest first");
+
+    cx.simulate_keystrokes("ctrl-shift-2");
+    assert!(shows(cx, "recycle-tile-0"), "icons");
+    assert!(!shows(cx, "recycle-header-Name"), "no headers over tiles");
+
+    // With the mouse: a column, then a direction, in the flyout that stays open.
+    click_drawn(cx, "sort-options");
+    for column in [
+        "sort-by-name",
+        "sort-by-from",
+        "sort-by-deleted",
+        "sort-by-size",
+    ] {
+        assert!(shows(cx, column), "{column} is offered");
+    }
+    click_drawn(cx, "sort-by-name");
+    assert_eq!(bin_rows(cx), ["a.txt", "b.txt", "c.txt"], "by name");
+    redraw(cx);
+    click_drawn(cx, "sort-descending");
+    assert_eq!(bin_rows(cx), ["c.txt", "b.txt", "a.txt"], "the other way");
+    // The keyboard stayed with the items: Esc closes the flyout, not the page.
+    cx.simulate_keystrokes("escape");
+    wait_screen(cx, "the flyout closed", |cx| !shows(cx, "sort-flyout"));
+    assert!(bin_focused(cx));
+
+    // From the keyboard: F6 to the command bar, Enter on Sort, and the flyout has the keyboard on
+    // the column in use, with Size under it.
+    super::keyboard_reach::to_bar_button(cx, &sort);
+    let press = |cx: &mut VisualTestContext, key: &'static str| {
+        cx.simulate_keystrokes(key);
+        super::dialog_keys::release(cx, key);
+    };
+    press(cx, "enter");
+    assert_eq!(
+        bin_reads(cx),
+        ("RadioButton".to_owned(), t!("col.name").into_owned())
+    );
+    cx.simulate_keystrokes("down right");
+    assert_eq!(
+        bin_reads(cx),
+        ("RadioButton".to_owned(), t!("col.size").into_owned())
+    );
+    press(cx, "enter");
+    assert_eq!(bin_rows(cx), ["a.txt", "c.txt", "b.txt"], "largest first");
+    press(cx, "space");
+    assert_eq!(bin_rows(cx), ["b.txt", "c.txt", "a.txt"], "smallest first");
+    assert!(bin_selected(cx).is_empty(), "the keys were the flyout's");
+
+    // Esc goes back a step at a time: to the button, then to the items.
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(bin_reads(cx), ("Button".to_owned(), sort));
+    cx.simulate_keystrokes("escape down");
+    assert_eq!(bin_selected(cx), ["b.txt"], "the arrows are the items'");
+
+    cx.simulate_keystrokes("ctrl-shift-6");
+    assert!(shows(cx, "recycle-header-Name"), "Details has them again");
+}
+
 /// #795: Home, End, Page Up and Page Down move the cursor over the bin's items as in the file
 /// list, the item they land on selected and scrolled into view.
 #[gpui::test]
