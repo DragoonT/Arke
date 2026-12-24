@@ -46,7 +46,51 @@ fn long_text(cx: &mut TestAppContext) -> (Entity<Explorer>, &mut VisualTestConte
     (view, cx)
 }
 
-/// The wheel over Quick Look's stage: `lines` (negative = down), with `modifiers`.
+/// The pointer's shape once it is moved to `at` in the test's one window.
+pub(super) fn cursor_at(cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>) -> String {
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    shown_cursor(cx)
+}
+
+/// The pointer's shape in the test's one window as it is now.
+pub(super) fn shown_cursor(cx: &mut VisualTestContext) -> String {
+    cx.run_until_parked();
+    let state = cx.cx.update(|cx| cx.debug_state());
+    state["windows"][0]["cursor_style"]
+        .as_str()
+        .unwrap_or("none")
+        .to_owned()
+}
+
+/// #2693: over the text's scrollbar the pointer is the arrow up to the card's edge, and a press
+/// there scrolls; the strip that sizes the card starts beside it.
+#[gpui::test]
+fn the_text_scrollbar_has_the_arrow_up_to_the_cards_edge(cx: &mut TestAppContext) {
+    let (view, cx) = long_text(cx);
+    let text = cx.debug_bounds("ql-text").expect("the text is drawn");
+    let across = |x: gpui::Pixels| point(text.right() - x, text.bottom() - px(20.));
+    assert_eq!(cursor_at(cx, across(px(20.))), "IBeam", "over the text");
+    for x in [0.5, 4., 11.] {
+        assert_eq!(cursor_at(cx, across(px(x))), "Arrow", "{x} from the edge");
+    }
+
+    cx.simulate_click(across(px(0.5)), Modifiers::none());
+    let offset = view.update(cx, |v, cx| {
+        v.preview.read(cx).previewer.look_scroll.offset().y
+    });
+    assert!(offset < px(0.), "a page down: {offset:?}");
+
+    let grip = cx.debug_bounds("ql-resize-right").expect("the right edge");
+    assert!(grip.left() >= text.right(), "{grip:?} beside {text:?}");
+    assert_eq!(cursor_at(cx, grip.center()), "ResizeColumn");
+    cx.simulate_click(grip.center(), Modifiers::none());
+    assert!(
+        view.update(cx, |v, _| v.quick_look.open),
+        "a click on the edge closes nothing"
+    );
+}
+
+/// The wheel over Quick Look's stage:`lines` (negative = down), with `modifiers`.
 fn wheel(cx: &mut VisualTestContext, lines: f32, modifiers: Modifiers) {
     let center = cx
         .debug_bounds("ql-stage")
