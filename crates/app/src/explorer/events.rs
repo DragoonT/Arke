@@ -366,6 +366,7 @@ impl Explorer {
                 if complete {
                     // Mostly pictures and videos: Icons (#916), from this listing.
                     self.folder_view_on_listed(cx);
+                    self.hand_over_printers();
                 }
             }
             IoEvent::ListFailed {

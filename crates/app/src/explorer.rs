@@ -989,6 +989,17 @@ pub(crate) enum PageClosed {
     Stepped,
 }
 
+/// What a pane does once the folder it opens is listed, when that is a server with only printers
+/// to show, which are File Explorer's (#2758).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Printers {
+    /// Asked for in Arke (typed, picked, opened in a tab): File Explorer opens on the server.
+    HandOver,
+    /// Nobody asked here just now (a restored tab, Back, a refresh), or whoever did hands the
+    /// server over itself (a folder from another program): the pane says there are no folders.
+    Stay,
+}
+
 struct PendingNav {
     generation: Gen,
     path: PathBuf,
@@ -1125,6 +1136,8 @@ pub(crate) struct Explorer {
     pub(crate) search: search::Search,
     pub(crate) model: Option<DirModel>,
     pending: Option<PendingNav>,
+    /// For the folder opened last, until it is listed ([`Self::hand_over_printers`]).
+    pub(crate) printers: Printers,
     pub(crate) history: History,
     /// The page the workspace shows over this pane (Home, the Recycle Bin), which is where the
     /// pane is as far as the history goes: the folder under it stays loaded. Set when a page
@@ -1636,6 +1649,7 @@ impl Explorer {
             search: search::Search::new(search),
             model: None,
             pending: None,
+            printers: Printers::Stay,
             history: History::default(),
             page: None,
             global_nav: None,
@@ -1764,6 +1778,8 @@ impl Explorer {
             _subscriptions: subscriptions,
         };
         this.navigate(start_path, NavKind::New, cx);
+        // Whoever opens the pane because the folder was asked for says so.
+        this.printers = Printers::Stay;
         this
     }
 

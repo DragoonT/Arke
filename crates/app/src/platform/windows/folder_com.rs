@@ -400,9 +400,9 @@ fn open(
         let name = name.to_owned();
         crate::platform::spawn_thread("print-server", move || {
             let probe = crate::platform::sys::SystemNetProbe;
-            if arke_core::net::printers_only(&probe, &server) {
+            crate::open_request::hand_over_print_server(&probe, &server, |_| {
                 hand_to_explorer(&name, None);
-            }
+            });
         });
     }
     // "Show in folder" looks the folder's window up next: the stand-in collects what it selects.

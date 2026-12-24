@@ -374,15 +374,14 @@ fn hand_to_explorer(target: &str) {
 /// marked as the UI thread.
 #[cfg(windows)]
 fn hand_over_print_server(path: &Path) {
-    let asked = std::thread::scope(|scope| {
-        let ask = || arke_core::net::printers_only(&platform::sys::SystemNetProbe, path);
-        scope.spawn(ask).join()
+    std::thread::scope(|scope| {
+        let ask = || {
+            let probe = platform::sys::SystemNetProbe;
+            open_request::hand_over_print_server(&probe, path, hand_to_explorer);
+        };
+        // Ignored: had it failed, Arke's window would still be there with the server.
+        let _ = scope.spawn(ask).join();
     });
-    if asked.unwrap_or(false)
-        && let Some(server) = path.to_str()
-    {
-        hand_to_explorer(server);
-    }
 }
 
 #[expect(
