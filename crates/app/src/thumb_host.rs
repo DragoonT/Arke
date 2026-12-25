@@ -575,7 +575,7 @@ fn spawn() -> std::io::Result<Host> {
         return Err(std::io::Error::other("blocked (test)"));
     }
     let mut command = host_command()?;
-    let mut child = crate::platform::sys::as_background_helper(&mut command).spawn()?;
+    let mut child = crate::platform::sys::start_background_helper(&mut command)?;
     crate::platform::sys::end_with_arke(&child);
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         let _ = child.kill();

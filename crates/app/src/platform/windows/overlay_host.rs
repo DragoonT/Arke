@@ -480,7 +480,7 @@ fn spawn(px: u32) -> std::io::Result<Host> {
         env: "ARKE_OVERLAY_HOST_CHILD",
     };
     let mut command = host_pipe::host_command(&[HOST_ARG], &STAND_IN)?;
-    let mut child = crate::platform::sys::as_background_helper(&mut command).spawn()?;
+    let mut child = crate::platform::sys::start_background_helper(&mut command)?;
     crate::platform::sys::end_with_arke(&child);
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         let _ = child.kill();

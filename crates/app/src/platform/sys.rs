@@ -433,10 +433,10 @@ pub(crate) use super::port::sys::{
 };
 #[cfg(windows)]
 pub(crate) use super::windows::process::{
-    Crash, allow_foreground, as_background_helper, attach_parent_console, cap_working_set,
-    end_with_arke, gpu_memory, has_visible_window, keep_stdio_private, lift_working_set_cap,
-    memory_use, on_crash, private_working_set, process_running, resource_counts,
-    set_background_priority, set_memory_priority_low, set_thread_background_priority,
+    Crash, allow_foreground, attach_parent_console, cap_working_set, end_with_arke, gpu_memory,
+    has_visible_window, keep_stdio_private, lift_working_set_cap, memory_use, on_crash,
+    private_working_set, process_running, resource_counts, set_background_priority,
+    set_memory_priority_low, set_thread_background_priority, start_background_helper,
     trim_working_set, wait_for_process, without_any_console, without_console,
 };
 /// The private working set and the video memory this process uses, for the problem report's
