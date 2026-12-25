@@ -839,6 +839,7 @@ fn the_region_names_stay_apart_and_in_the_window(cx: &mut TestAppContext) {
         "layout-region-nav-tag",
         "layout-region-nav-pane-tag",
         "layout-region-sidebar-tag",
+        "layout-region-foot-tag",
         "layout-region-pane-bar-tag",
         "layout-place-pane-bar-tag",
         "layout-place-sidebar-top-tag",
@@ -861,6 +862,16 @@ fn the_region_names_stay_apart_and_in_the_window(cx: &mut TestAppContext) {
                     "{case}: {name} {one:?} overlaps {other_name} {other:?}"
                 );
             }
+        }
+        // #2881: none lies over the icon of Settings, in the sidebar's bottom row.
+        let settings = bounds(cx, "open-settings");
+        let side = crate::theme::icon();
+        let icon = Bounds::centered_at(settings.center(), size(side, side));
+        for (name, tag) in &shown {
+            assert!(
+                !tag.intersects(&icon),
+                "{case}: {name} {tag:?} covers Settings {icon:?}"
+            );
         }
         let sidebar = bounds(cx, "layout-region-sidebar");
         assert!(
