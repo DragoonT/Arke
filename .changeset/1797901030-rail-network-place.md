@@ -1,7 +1,7 @@
 ---
 default: patch
 area: sidebar
-issues: [2548]
+issues: [2548, 2884]
 ---
 
 The collapsed sidebar shows a network place without a drive letter as its icon, not as its whole path
