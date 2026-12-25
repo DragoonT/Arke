@@ -541,8 +541,9 @@ const DEVICE_PX: u32 = 384;
 /// The layout of the prints on a folder's icon ([`arke_core::folder_pictures`]), part of the key
 /// its picture is kept under in the thumbnail cache: raised when the layout changes, so a picture
 /// kept on disk by an older version isn't shown. 0 was #324's smaller prints; 1 the bigger ones
-/// that videos may show in (#1001); 2 has the type of a file where there is no picture (#2185).
-const FOLDER_PICTURES_LAYOUT: u64 = 2;
+/// that videos may show in (#1001); 2 has the type of a file where there is no picture (#2185); 3
+/// has images only Windows decodes, where that type was shown (#2868).
+const FOLDER_PICTURES_LAYOUT: u64 = 3;
 
 /// Added to the size in the key of a picture that Windows' thumbnail providers made (not of a
 /// video or music: those have no transparency), above any real file size: up to 0.14.1 a see-through
@@ -1155,7 +1156,7 @@ fn url_look(
 static URL_ICONS_LOGGED: arke_core::once::Seen = arke_core::once::Seen::new();
 
 /// The pictures on the icon of the folder `dir`, at `px`: one read of its listing, then the
-/// thumbnails of its first pictures, or of its videos (#1001; a frame Windows makes in the
+/// thumbnails of its first pictures, or of its videos (#1001; those Windows makes come from the
 /// thumbnail host, as for the grid). Those the grid made for the same size are taken from the
 /// cache, the others made and kept for it, reading as the grid does (`picture_thumbnail`, taking
 /// turns on a spinning disk); laid out by [`arke_core::folder_pictures::compose`]. Without any it
@@ -1184,23 +1185,32 @@ fn folder_pictures(
             break;
         }
         let path = dir.join(&*entry.name);
-        let key = ThumbKey {
+        let by_windows = arke_core::folder_pictures::made_by_windows(entry);
+        let key = MediaKey {
             path: path.clone(),
             modified: entry.modified,
             size: entry.size,
+            kind: if by_windows {
+                MediaKind::Video
+            } else {
+                MediaKind::Thumbnail
+            },
             px,
         };
-        let photo = thumb_cache().load(&key, || {
-            if arke_core::folder_pictures::is_video(entry) {
-                // None when the host can't be asked or Windows has no frame: the next one is
+        let photo = thumb_cache().load(&key.thumb_key(), || {
+            if by_windows {
+                // None when the host can't be asked or Windows has no picture: the next one is
                 // taken instead.
                 return match shell.video_thumbnail(&path, px.max(1)) {
                     Ok(frame) => frame,
                     Err(e) => {
-                        log::info!("folder picture: no frame of {}: {e}", path.display());
+                        log::info!("folder picture: none of {}: {e}", path.display());
                         None
                     }
                 };
+            }
+            if arke_core::raw::is_raw_extension(entry.extension()) {
+                return arke_core::thumbs::raw_thumbnail(fs, &path, px.max(1));
             }
             let turn = turns.turn(&path);
             // Only folders on local disks show their pictures: read whole, in one go.
