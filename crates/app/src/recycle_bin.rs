@@ -372,6 +372,16 @@ impl MenuPick {
             Self::Purge => "purge",
         }
     }
+
+    /// The drawn row's id and icon.
+    const fn look(self) -> (&'static str, Icon) {
+        match self {
+            Self::Restore => ("recycle-menu-restore", Icon::Restore),
+            Self::Cut => ("recycle-menu-cut", Icon::Cut),
+            Self::Origin => ("recycle-menu-origin", Icon::Open),
+            Self::Purge => ("recycle-menu-purge", Icon::Trash),
+        }
+    }
 }
 
 /// The error message's Close for the keyboard, and whether a restore or delete just failed, so
@@ -3196,21 +3206,33 @@ impl RecycleBin {
     /// The context menu's rows, drawn in its own window.
     fn menu_panel(&self, cx: &mut Context<Self>) -> AnyElement {
         use crate::components::MenuRow;
-        let one = self.selected.len() == 1;
-        let picks = self.menu_rows();
-        let lit = |pick: MenuPick| {
-            self.menu_row
-                .and_then(|row| picks.get(row))
-                .is_some_and(|(p, ..)| *p == pick)
-        };
-        // The row's text with its access key underlined, as a folder's menu draws it (#844).
         let cues = self.menu_cues;
-        let text = |pick: MenuPick| {
-            picks
-                .iter()
-                .find(|(p, ..)| *p == pick)
-                .map(|(_, label, access)| access_text(label.clone(), *access, cues))
-        };
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (ix, (pick, label, access)) in self.menu_rows().into_iter().enumerate() {
+            if pick == MenuPick::Purge {
+                rows.push(
+                    div()
+                        .h(px(1.))
+                        .mx(theme::s_12())
+                        .my(theme::s_4())
+                        .bg(theme::line())
+                        .into_any_element(),
+                );
+            }
+            let (id, icon) = pick.look();
+            rows.push(
+                MenuRow::new(id, label.clone())
+                    .icon(icon)
+                    .danger(pick == MenuPick::Purge)
+                    // Its access key underlined, as a folder's menu draws it (#844).
+                    .label_element(access_text(label, access, cues))
+                    .highlighted(self.menu_row == Some(ix))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.run_pick(pick, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
         // A menu like the file list's: its surface, rows and motion.
         div()
             .id("recycle-menu")
@@ -3226,41 +3248,7 @@ impl RecycleBin {
             .ui_font()
             .text_size(theme::fs_14())
             .text_color(theme::text())
-            .child(
-                MenuRow::new("recycle-menu-restore", t!("recycle.restore").into_owned())
-                    .icon(Icon::Restore)
-                    .when_some(text(MenuPick::Restore), |row, label| {
-                        row.label_element(label)
-                    })
-                    .highlighted(lit(MenuPick::Restore))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.restore_chosen(cx))),
-            )
-            .when(one, |d| {
-                d.child(
-                    MenuRow::new("recycle-menu-origin", t!("recycle.open_from").into_owned())
-                        .icon(Icon::Open)
-                        .when_some(text(MenuPick::Origin), |row, label| {
-                            row.label_element(label)
-                        })
-                        .highlighted(lit(MenuPick::Origin))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_origin(cx))),
-                )
-            })
-            .child(
-                div()
-                    .h(px(1.))
-                    .mx(theme::s_12())
-                    .my(theme::s_4())
-                    .bg(theme::line()),
-            )
-            .child(
-                MenuRow::new("recycle-menu-purge", t!("recycle.purge").into_owned())
-                    .icon(Icon::Trash)
-                    .danger(true)
-                    .when_some(text(MenuPick::Purge), MenuRow::label_element)
-                    .highlighted(lit(MenuPick::Purge))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ask_purge_chosen(cx))),
-            )
+            .children(rows)
             .with_animation(
                 "recycle-menu-appear",
                 crate::motion::menu_enter(),

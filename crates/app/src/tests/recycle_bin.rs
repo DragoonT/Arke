@@ -945,9 +945,15 @@ fn the_bin_menu_works_from_the_keyboard(cx: &mut TestAppContext) {
         let (role, _) = bin_reads(cx);
         assert_eq!(role, "Menu", "{keys} opens the menu, which has the keys");
         let rows = Screen::read(cx).labels("MenuItem");
-        for row in [&restore, &origin, &purge] {
+        let all = [&restore, &origin, &t!("menu.cut").into_owned(), &purge].map(String::clone);
+        for row in &all {
             assert!(rows.contains(row), "{keys}: {row} in {rows:?}");
         }
+        assert_eq!(
+            super::side_menus::labels(cx),
+            Some(all.to_vec()),
+            "{keys}: every row the arrows walk is drawn"
+        );
         cx.simulate_keystrokes("escape");
         let (role, name) = bin_reads(cx);
         assert_eq!(
