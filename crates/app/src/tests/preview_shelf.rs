@@ -111,10 +111,11 @@ fn online_only_pdfs_are_not_rendered(cx: &mut TestAppContext) {
     assert!(shell.pdf_renders.lock().is_empty());
 }
 
-/// What Quick Look says of a PDF the system failed to draw with `code`.
+/// What Quick Look says of a PDF the system failed to draw with `code`, and no program has a
+/// thumbnail for.
 fn pdf_failure(cx: &mut TestAppContext, code: i32) -> String {
     let fs = FakeFs::new();
-    fs.insert_dir(r"C:\p", vec![file("a.pdf", 100)]);
+    fs.insert_dir(r"C:\p", vec![file("broken.pdf", 100)]);
     let shell = Arc::new(FakeShell::default());
     *shell.pdf_fails_with.lock() = Some(code);
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
@@ -142,6 +143,25 @@ fn a_windows_without_the_pdf_component_says_so(cx: &mut TestAppContext) {
     let text = pdf_failure(cx, CLASS_NOT_REGISTERED);
     assert!(text.contains("no PDF preview component"), "{text}");
     assert!(!text.contains("damaged"), "{text}");
+}
+
+/// #2608: without Windows' PDF component, the first page as the PDF program's thumbnail provider
+/// makes it stands in for the text.
+#[gpui::test]
+fn a_pdf_windows_cant_draw_shows_a_programs_picture(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![file("a.pdf", 100)]);
+    let shell = Arc::new(FakeShell::default());
+    *shell.pdf_fails_with.lock() = Some(-2_147_221_164);
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    cx.simulate_keystrokes("down space");
+    wait_until_app(cx, &view, "the picture", |v, cx| {
+        matches!(
+            v.preview.read(cx).shown().map(|p| &p.body),
+            Some(PreviewBody::Image { .. })
+        )
+    });
 }
 
 #[gpui::test]
