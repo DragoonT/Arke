@@ -516,16 +516,9 @@ mod tests {
         assert_eq!(file_name(Path::new(r"C:\a\b.txt")), "b.txt");
         assert_eq!(folder_name(Path::new(r"C:\a\b.txt")), "a");
         assert_eq!(folder_name(Path::new(r"D:\b.txt")), r"D:\");
-        let item = ShelfItem {
-            path: PathBuf::from(r"C:\a\photo.JPG"),
-            is_dir: false,
-            missing: false,
-        };
+        let item = ShelfItem::new(PathBuf::from(r"C:\a\photo.JPG"), false);
         assert_eq!(item_kind(&item), FileKind::Image);
-        let dir = ShelfItem {
-            is_dir: true,
-            ..item
-        };
+        let dir = ShelfItem::new(item.path, true);
         assert_eq!(item_kind(&dir), FileKind::Folder);
     }
 }
