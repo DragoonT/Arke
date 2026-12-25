@@ -632,9 +632,8 @@ impl Sidebar {
         .relative()
         .when(scrolled, |d| d.child(scroll_shadow()))
         // A drag resting near the top or bottom scrolls the places.
-        .children(crate::explorer::edge_scroller(
+        .children(crate::explorer::places_edge_scroller(
             self.places_scroll.clone(),
-            crate::explorer::ScrollAxis::Vertical,
             cx,
         ))
         // The same scrollbar as the tab list's (#427), in the gutter beside the rows, clear of the
@@ -795,7 +794,8 @@ impl Sidebar {
                     } else {
                         Self::end_strip_least(self.props.tabs.rows.len(), room)
                     };
-                    d.flex_1().min_h(least)
+                    // After the recorder above, whose room it reads.
+                    d.flex_1().min_h(least).child(self.room_check(stacked))
                 })
                 .on_drop(self.on_window(Workspace::drop_tab_at_end)),
         );
@@ -823,9 +823,8 @@ impl Sidebar {
                     .min_h(theme::h_row_side() * 2.),
             )
             .relative()
-            .children(crate::explorer::edge_scroller(
+            .children(crate::explorer::places_edge_scroller(
                 self.places_below_scroll.clone(),
-                crate::explorer::ScrollAxis::Vertical,
                 cx,
             ))
             .child(

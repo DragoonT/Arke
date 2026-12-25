@@ -2390,10 +2390,25 @@ impl gpui::Global for EdgeScrolling {}
 /// While anything is dragged (files, a favorite, a tab), an area scrolled by `scroll` scrolls
 /// when the pointer rests in the band along its start or end edge, faster nearer the edge, as
 /// File Explorer and Total Commander do: places out of view can be reached without letting go.
-/// Placed in the area's element (it draws nothing).
+/// Placed in the area's element (it draws nothing). Not under an open layout editor, whose
+/// buttons are dragged over the window without going into it.
 pub(crate) fn edge_scroller(
     scroll: gpui::ScrollHandle,
     axis: ScrollAxis,
+    cx: &App,
+) -> Option<AnyElement> {
+    scroller(scroll, axis, false, cx)
+}
+
+/// [`edge_scroller`] for the sidebar's places, which the layout editor arranges where they are.
+pub(crate) fn places_edge_scroller(scroll: gpui::ScrollHandle, cx: &App) -> Option<AnyElement> {
+    scroller(scroll, ScrollAxis::Vertical, true, cx)
+}
+
+fn scroller(
+    scroll: gpui::ScrollHandle,
+    axis: ScrollAxis,
+    arranged: bool,
     cx: &App,
 ) -> Option<AnyElement> {
     if !cx.has_active_drag() {
@@ -2407,6 +2422,7 @@ pub(crate) fn edge_scroller(
                     if phase != DispatchPhase::Bubble
                         || !cx.has_active_drag()
                         || edge_step(&scroll, axis, e.position) == 0.
+                        || (!arranged && crate::layout::marks::on_in(window))
                     {
                         return;
                     }
