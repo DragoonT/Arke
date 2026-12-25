@@ -293,7 +293,7 @@ impl Workspace {
                 .children(Self::page_lead(cx))
                 .children(middle)
                 .when(!pinned, |d| d.child(pin()))
-                .children(Self::page_caption(window, cx))
+                .children(self.page_caption(window, cx))
         });
         Some(
             div()

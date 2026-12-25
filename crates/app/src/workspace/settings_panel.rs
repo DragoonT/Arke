@@ -1258,8 +1258,11 @@ impl SettingsPanel {
         &self,
         search_box: AnyElement,
         window: &Window,
-        cx: &App,
+        cx: &mut App,
     ) -> impl IntoElement + use<> {
+        let workspace = self.workspace.upgrade();
+        let caption =
+            workspace.map_or_default(|ws| ws.update(cx, |ws, cx| ws.page_caption(window, cx)));
         let middle = Workspace::page_title_middle(
             t!("settings.title").into_owned(),
             Icon::Settings,
@@ -1281,7 +1284,7 @@ impl SettingsPanel {
                 d.child(Workspace::window_lead_of(self.workspace.clone(), cx))
             })
             .children(middle)
-            .child(crate::explorer::caption_buttons(window))
+            .children(caption)
     }
 
     /// The category list on the left of the paper. As icons (`compact`), resting the pointer on
