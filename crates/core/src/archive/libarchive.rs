@@ -13,6 +13,10 @@
 //! libarchive never touches the destination. Compression filters are enabled one by one instead
 //! of `archive_read_support_filter_all`, which would also allow filters that run external
 //! programs (lrzip, lzop, grzip) found on `PATH`.
+//!
+//! The archive's own files are opened here too ([`Input`]). libarchive opens them so that every
+//! process started meanwhile inherits the handle: a menu host started while something was taken
+//! out kept the archive in use for as long as it ran (#2889).
 
 use super::contents::{Each, Found, FoundKind};
 use super::{
@@ -20,12 +24,12 @@ use super::{
     Place, Places, SystemReaderError, Verified, Watch, cancelled, dates,
     rar_sums::{self, Stated},
     rar_volumes, shortlist,
+    split::SplitFile,
 };
 use std::ffi::{CStr, c_char, c_int, c_long, c_void};
 use std::fs;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::ops::ControlFlow;
-use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -107,8 +111,10 @@ api! {
     support_filter_xz: fn(*mut RawArchive) -> c_int = "archive_read_support_filter_xz";
     support_filter_bzip2: fn(*mut RawArchive) -> c_int = "archive_read_support_filter_bzip2";
     support_filter_zstd: fn(*mut RawArchive) -> c_int = "archive_read_support_filter_zstd";
-    open_filenames_w: fn(*mut RawArchive, *const *const u16, usize) -> c_int
-        = "archive_read_open_filenames_w";
+    set_seek_callback: fn(*mut RawArchive, SeekCallback) -> c_int
+        = "archive_read_set_seek_callback";
+    open: fn(*mut RawArchive, *mut c_void, *const c_void, ReadCallback, *const c_void) -> c_int
+        = "archive_read_open";
     next_header: fn(*mut RawArchive, *mut *mut RawEntry) -> c_int = "archive_read_next_header";
     read_data: fn(*mut RawArchive, *mut c_void, usize) -> isize = "archive_read_data";
     error_string: fn(*mut RawArchive) -> *const c_char = "archive_error_string";
@@ -125,6 +131,80 @@ api! {
     entry_mtime_is_set: fn(*mut RawEntry) -> c_int = "archive_entry_mtime_is_set";
     entry_mtime: fn(*mut RawEntry) -> i64 = "archive_entry_mtime";
     entry_mtime_nsec: fn(*mut RawEntry) -> c_long = "archive_entry_mtime_nsec";
+}
+
+/// `archive_read_callback`: points the last argument at the next bytes; how many there are, 0 at
+/// the end, -1 on an error.
+type ReadCallback = unsafe extern "C" fn(*mut RawArchive, *mut c_void, *mut *const c_void) -> isize;
+/// `archive_seek_callback`: where it is afterwards, or an error code.
+type SeekCallback = unsafe extern "C" fn(*mut RawArchive, *mut c_void, i64, c_int) -> i64;
+
+/// The files libarchive reads, one after the other.
+struct Input {
+    file: SplitFile,
+    /// What libarchive was given last; it stays as it is until libarchive asks for more.
+    block: Vec<u8>,
+    /// Why reading failed, which libarchive isn't told.
+    failed: Option<io::Error>,
+}
+
+impl Input {
+    fn new(volumes: Vec<PathBuf>) -> Result<Self, ArchiveError> {
+        Ok(Self {
+            file: SplitFile::joined(volumes)?,
+            block: vec![0; BLOCK_SIZE],
+            failed: None,
+        })
+    }
+
+    unsafe extern "C" fn read(
+        _: *mut RawArchive,
+        data: *mut c_void,
+        block: *mut *const c_void,
+    ) -> isize {
+        // SAFETY: `data` is the `Input` the archive was opened with. It outlives the archive, and
+        // is used by nothing else while libarchive runs.
+        let input = unsafe { &mut *data.cast::<Self>() };
+        let read = loop {
+            match input.file.read(&mut input.block) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                read => break read,
+            }
+        };
+        match read {
+            Ok(n) => {
+                // SAFETY: libarchive passes a valid place for the pointer.
+                unsafe { block.write(input.block.as_ptr().cast()) };
+                isize::try_from(n).unwrap_or(-1)
+            }
+            Err(e) => {
+                input.failed = Some(e);
+                -1
+            }
+        }
+    }
+
+    unsafe extern "C" fn seek(
+        _: *mut RawArchive,
+        data: *mut c_void,
+        offset: i64,
+        whence: c_int,
+    ) -> i64 {
+        // SAFETY: as in `read`.
+        let input = unsafe { &mut *data.cast::<Self>() };
+        let to = match whence {
+            1 => SeekFrom::Current(offset),
+            2 => SeekFrom::End(offset),
+            _ => SeekFrom::Start(u64::try_from(offset).unwrap_or(0)),
+        };
+        match input.file.seek(to) {
+            Ok(at) => i64::try_from(at).unwrap_or_else(|_| i64::from(ARCHIVE_FATAL)),
+            Err(e) => {
+                input.failed = Some(e);
+                i64::from(ARCHIVE_FATAL)
+            }
+        }
+    }
 }
 
 /// The DLL's API, loaded once; `None` before Windows 11 23H2 (or if an export is missing).
@@ -156,6 +236,8 @@ struct Header {
 struct Reader<'a> {
     api: &'static Api,
     raw: *mut RawArchive,
+    /// What `raw` reads, from `Box::into_raw`; freed after it.
+    input: *mut Input,
     /// Compressed bytes consumed so far, for progress (updated as data is read).
     position: Arc<AtomicU64>,
     /// A header has been read (errors before that mean "not this format").
@@ -170,27 +252,9 @@ impl Drop for Reader<'_> {
         // Its status is ignored: the handle is gone either way, and nothing is left to do.
         // SAFETY: `raw` came from archive_read_new and is freed exactly once, here.
         unsafe { (self.api.read_free)(self.raw) };
+        // SAFETY: `input` came from Box::into_raw, and `raw`, the only other user, is gone.
+        drop(unsafe { Box::from_raw(self.input) });
     }
-}
-
-/// libarchive wants Windows paths as NUL-terminated UTF-16; long paths need the `\\?\` form
-/// because it calls CreateFileW directly.
-fn wide_path(path: &Path) -> Vec<u16> {
-    let raw: Vec<u16> = path.as_os_str().encode_wide().collect();
-    let long = raw.len() >= 240;
-    let mut out: Vec<u16> = if long && path.is_absolute() && !raw.starts_with(&[92, 92]) {
-        r"\\?\".encode_utf16().chain(raw).collect()
-    } else if long && raw.starts_with(&[92, 92]) && !raw.starts_with(&[92, 92, 63, 92]) {
-        // \\server\share → \\?\UNC\server\share
-        r"\\?\UNC"
-            .encode_utf16()
-            .chain(raw[1..].iter().copied())
-            .collect()
-    } else {
-        raw
-    };
-    out.push(0);
-    out
 }
 
 impl<'a> Reader<'a> {
@@ -200,6 +264,7 @@ impl<'a> Reader<'a> {
         volumes: &[PathBuf],
         decode_legacy: &'a dyn Fn(&[u8]) -> String,
     ) -> Result<Self, ArchiveError> {
+        let input = Box::new(Input::new(volumes.to_vec())?);
         // SAFETY: no preconditions; null is handled below.
         let raw = unsafe { (api.read_new)() };
         if raw.is_null() {
@@ -213,6 +278,7 @@ impl<'a> Reader<'a> {
         let mut reader = Self {
             api,
             raw,
+            input: Box::into_raw(input),
             position: Arc::default(),
             started: false,
             fatal: false,
@@ -237,12 +303,20 @@ impl<'a> Reader<'a> {
                 });
             }
         }
-        let wide: Vec<Vec<u16>> = volumes.iter().map(|p| wide_path(p)).collect();
-        let mut names: Vec<*const u16> = wide.iter().map(Vec::as_ptr).collect();
-        names.push(std::ptr::null());
-        // SAFETY: `names` is a NULL-terminated array of NUL-terminated UTF-16 strings that
-        // outlives the call; libarchive copies the names while opening.
-        let status = unsafe { (api.open_filenames_w)(raw, names.as_ptr(), BLOCK_SIZE) };
+        // Lets it pass over content instead of reading it.
+        // SAFETY: `raw` is an unopened read handle.
+        unsafe { (api.set_seek_callback)(raw, Input::seek) };
+        // SAFETY: as above. `input` lives until after `raw` is freed; there is nothing to do as it
+        // is opened or closed, so those callbacks are null.
+        let status = unsafe {
+            (api.open)(
+                raw,
+                reader.input.cast(),
+                std::ptr::null(),
+                Input::read,
+                std::ptr::null(),
+            )
+        };
         if status != ARCHIVE_OK && status != ARCHIVE_WARN {
             reader.fatal |= status == ARCHIVE_FATAL;
             return Err(reader.classify(kind, status, true));
@@ -252,6 +326,13 @@ impl<'a> Reader<'a> {
 
     /// The current error as reported by libarchive.
     fn error(&self, code: c_int) -> SystemReaderError {
+        // SAFETY: `input` is valid, and libarchive, its only other user, isn't running.
+        if let Some(failed) = unsafe { &(*self.input).failed } {
+            return SystemReaderError {
+                code,
+                message: failed.to_string(),
+            };
+        }
         // SAFETY: `raw` is valid; the string (if any) is NUL-terminated and owned by the handle.
         let text = unsafe { (self.api.error_string)(self.raw) };
         let message = if text.is_null() {
