@@ -29,8 +29,6 @@ use crate::settings::SettingsStore;
 
 /// A burst of changes becomes one write.
 const SAVE_DELAY: Duration = Duration::from_millis(400);
-/// Most items kept; adding past this drops the oldest.
-pub(crate) const MAX_ITEMS: usize = 2000;
 /// Written into the file so a later format can tell old files apart.
 const FILE_VERSION: u32 = 1;
 
@@ -70,7 +68,7 @@ impl Shelf {
     }
 
     /// Adds items in order, skipping ones already there (same path in any case or spelling).
-    /// Returns how many were new. Past [`MAX_ITEMS`] the oldest go.
+    /// Returns how many were new.
     pub(crate) fn add(&mut self, paths: impl IntoIterator<Item = (PathBuf, bool)>) -> usize {
         let mut seen: HashSet<String> = self.items.iter().map(|i| folder_key(&i.path)).collect();
         let mut added = 0;
@@ -84,8 +82,6 @@ impl Shelf {
                 added += 1;
             }
         }
-        let over = self.items.len().saturating_sub(MAX_ITEMS);
-        self.items.drain(..over);
         added
     }
 
@@ -508,12 +504,14 @@ mod tests {
         assert!(shelf.is_empty());
     }
 
+    /// None is dropped for another: they came off the shelf without a word (#2879).
     #[test]
-    fn keeps_at_most_the_newest_items() {
+    fn every_item_stays_however_many_there_are() {
         let mut shelf = Shelf::default();
-        shelf.add((0..MAX_ITEMS + 5).map(|n| (p(&format!(r"C:\f{n}")), false)));
-        assert_eq!(shelf.len(), MAX_ITEMS);
-        assert_eq!(shelf.items()[0].path, p(r"C:\f5"));
+        shelf.add((0..5000).map(|n| (p(&format!("/f{n}")), false)));
+        assert_eq!(shelf.add([(p("/one more"), false)]), 1);
+        assert_eq!(shelf.len(), 5001);
+        assert_eq!(shelf.items()[0].path, p("/f0"));
     }
 
     #[test]
