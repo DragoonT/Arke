@@ -414,15 +414,17 @@ fn read_shortcut_target(
 /// - A thumbnail already in Arke's cache reads nothing over the line: it doesn't wait for a turn.
 /// - Nothing while Arke copies from or to the place ([`crate::op_queue::transfers_at`]): the copy
 ///   has the line.
-/// - Not the icons of programs and shortcuts, which are read from each file (shortcuts from what
-///   they point at too): they keep the type's icon, as with thumbnails off.
+/// - A program's own icon too (#2892), which is read from a small part of the file. Not a
+///   shortcut's: it is read from what the shortcut points at, which may be on yet another server,
+///   so shortcuts keep the type's icon, as with thumbnails off.
 const NET_PER_PLACE: usize = 1;
 /// How often what the lane holds back is looked at again while it waits, besides when a read ends:
 /// a copy at the place ends without telling the lane.
 const NET_POLL: Duration = Duration::from_millis(500);
 
 /// How many of a loader's `threads` may be reading over the network at once: all but one, so the
-/// local disks always have one; a loader of one thread gives it, as it has no other.
+/// local disks always have one; a loader of one thread gives it, as it has no other (the
+/// thumbnail host's, whose requests end after a while).
 const fn network_share(threads: usize) -> usize {
     if threads > 1 { threads - 1 } else { 1 }
 }
@@ -1738,7 +1740,8 @@ impl MediaStore {
             let app_icons = AppIcons::default();
             let read_before = ReadVersions::default();
             let svg_renderer = cx.svg_renderer();
-            Loader::new("system-icon", 1, move |key: &MediaKey| {
+            // Two threads: a server that doesn't answer may hold one ([`network_share`]).
+            Loader::new("system-icon", 2, move |key: &MediaKey| {
                 // Asked at the size it is drawn at (Windows then returns its hand-made small
                 // frame), and brought down to exactly that: drawn from a bigger bitmap the GPU
                 // samples every few source pixels and drops one-pixel lines.
@@ -2636,22 +2639,25 @@ impl MediaStore {
         let Some(place) = place else {
             return false;
         };
-        if key.kind == MediaKind::SystemIcon {
+        let icon = key.kind == MediaKind::SystemIcon;
+        let ext = key
+            .path
+            .extension()
+            .filter(|_| icon)
+            .map_or_default(|ext| ext.to_string_lossy().to_ascii_lowercase());
+        if matches!(&*ext, "lnk" | "url") {
             // Said once per type, so a report tells why such files on a share keep their icon.
-            let ext = key
-                .path
-                .extension()
-                .map_or_default(|ext| ext.to_string_lossy().to_ascii_lowercase());
             if NET_NEVER_LOGGED.first(&ext) {
                 log::info!(
                     "thumbnails on network locations: .{ext} files keep their type's icon there \
-                     (their own icon would be read from each file; first seen: {})",
+                     (their own would be read from what they point at; first seen: {})",
                     key.path.display()
                 );
             }
             return true;
         }
-        if lane.running.contains(key) || thumb_cache().holds(&key.thumb_key()) {
+        // Icons aren't kept in the cache.
+        if lane.running.contains(key) || (!icon && thumb_cache().holds(&key.thumb_key())) {
             lane.let_through(key);
             return false;
         }
@@ -3175,7 +3181,7 @@ mod network_lane_tests {
     #[test]
     fn reads_are_counted_by_the_loader_that_makes_them() {
         // The loaders' threads in `lane_loader`'s order: pictures, the host, PDFs, icons.
-        let mut lane = NetLane::new([3, 1, 2, 1]);
+        let mut lane = NetLane::new([3, 1, 2, 2]);
         let photo = key("a.jpg", MediaKind::Thumbnail);
         let deck = key("deck.pptx", MediaKind::Video);
         assert!(!lane.loader_full(&photo) && !lane.loader_full(&deck));
@@ -3204,7 +3210,7 @@ mod network_lane_tests {
     /// is told which, and reads every other file whole, in one go, as before.
     #[test]
     fn only_pictures_on_the_network_are_read_in_pieces() {
-        let mut lane = NetLane::new([3, 1, 2, 1]);
+        let mut lane = NetLane::new([3, 1, 2, 2]);
         let photo = key("a.jpg", MediaKind::Thumbnail);
         lane.let_through(&photo);
         lane.let_through(&key("deck.pptx", MediaKind::Video));

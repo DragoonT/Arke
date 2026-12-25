@@ -349,7 +349,7 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   is on screen (a big picture's read stops once it scrolls away), not while Arke copies from or to
   that server, and nothing at all for a thumbnail Arke already keeps. Files of any size get one:
   camera raw and design files are read only where their preview is, and videos, Office documents
-  and PDFs are asked of Windows. Program and shortcut icons are not read from a share.
+  and PDFs are asked of Windows. Programs show their own icons; shortcuts there keep the plain one.
 - Files on a server or a phone can be dragged to other programs. Those that read the contents (File
   Explorer, browsers, VS Code) get them straight from there; for the others Arke downloads the files
   (up to 4 GB) as you let go, with progress and Cancel.
